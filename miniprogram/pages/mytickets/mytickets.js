@@ -113,15 +113,24 @@ Page({
 
   _loadIssuedTickets: async function(profile, requestId) {
     const db = this.cloud.database();
-    const res = await db.collection('registrations')
-      .where({ _openid: profile._openid })
-      .orderBy('createdAt', 'desc')
-      .limit(1000)
-      .get();
-    if (requestId !== this._ticketRequestId) return;
+    const rows = [];
+    const PAGE = 20; // Client-side database reads are capped at 20 documents.
+    while (true) {
+      const res = await db.collection('registrations')
+        .where({ _openid: profile._openid })
+        .orderBy('createdAt', 'desc')
+        .orderBy('_id', 'desc')
+        .skip(rows.length)
+        .limit(PAGE)
+        .get();
+      if (requestId !== this._ticketRequestId) return;
+      const page = res.data || [];
+      rows.push(...page);
+      if (page.length < PAGE) break;
+    }
     const nonIssuedStates = ['pending', 'pending_payment', 'awaiting_payment', 'unpaid', 'refunded', 'cancelled', 'canceled'];
     const isNonIssued = status => nonIssuedStates.includes(String(status || '').trim().toLowerCase().replace(/[\s-]+/g, '_'));
-    const issued = (res.data || []).filter(ticket => ticket.eventId &&
+    const issued = rows.filter(ticket => ticket.eventId &&
       (ticket.paid === true || isConfirmedFreeTicket(ticket)) &&
       ticket.refunded !== true && !isNonIssued(ticket.status) && !isNonIssued(ticket.paymentStatus));
     const byEvent = await this._loadTicketEvents(issued);
