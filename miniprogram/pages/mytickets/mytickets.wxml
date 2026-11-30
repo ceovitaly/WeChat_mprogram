@@ -93,3 +93,12 @@
   </view>
 
 </view>
+<bottom-sheet show="{{showPrivacyModal}}" bind:close="onDisagreePrivacyAuthorization">
+  <view class="privacy-modal">
+    <text class="privacy-title">Your location privacy</text>
+    <text class="privacy-desc">We use your location only with your consent to check in at the venue. Foreground tracking is optional; no route is saved.</text>
+    <button class="privacy-btn-outline" open-type="openPrivacyContract">View Privacy Policy</button>
+    <button class="privacy-btn-primary" open-type="agreePrivacyAuthorization" bindagreeprivacyauthorization="onAgreePrivacyAuthorization">Agree and Continue</button>
+    <view class="privacy-not-now" bindtap="onDisagreePrivacyAuthorization"><text>Not now</text></view>
+  </view>
+</bottom-sheet>

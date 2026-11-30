@@ -438,3 +438,10 @@ page {
 .td-btn-text--scan {
   color: #FFFFFF;
 }
+.privacy-modal { padding: 32rpx; padding-bottom: calc(40rpx + env(safe-area-inset-bottom)); background: var(--bg-elevated); }
+.privacy-title { display: block; font-size: 36rpx; font-weight: 700; color: var(--text-primary); text-align: center; }
+.privacy-desc { display: block; margin: 20rpx 0; font-size: 28rpx; color: var(--text-secondary); text-align: center; }
+.privacy-btn-outline, .privacy-btn-primary { margin: 16rpx 0; border-radius: 999rpx; text-align: center; }
+.privacy-btn-outline { color: var(--accent); background: transparent; border: 2rpx solid var(--accent); }
+.privacy-btn-primary { color: #fff; background: #FF6B35; }
+.privacy-not-now { padding: 24rpx; text-align: center; color: var(--text-secondary); }

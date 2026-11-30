@@ -3,6 +3,7 @@ const auth = require('../../utils/auth.js');
 const { callFunction } = require('../../utils/cloud.js');
 const pay = require('../../utils/pay.js');
 const tabDots = require('../../utils/tab-dots.js');
+const checkinLocation = require('../../utils/checkinLocation.js');
 
 function isConfirmedFreeTicket(ticket) {
   const type = String(ticket.ticketType || '').trim().toLowerCase();
@@ -45,7 +46,9 @@ Page({
     activeTab: 'active',
     isLoading: false,
     isAnonymous: false,
-    detailTicket: null
+    detailTicket: null,
+    // WeChat's privacy-authorization sheet (see showPrivacyModal below).
+    showPrivacyModal: false
   },
 
   onShow() {
@@ -62,10 +65,14 @@ Page({
     this._walletVisible = false;
     this._ticketRequestId = (this._ticketRequestId || 0) + 1;
     clearTimeout(this._expiryTimer);
+    // Foreground-only by contract: the post-check-in location watch never
+    // outlives this screen. The guest is told so in the consent dialog.
+    checkinLocation.stopTracking();
   },
 
   onUnload() {
     this.onHide();
+    this._clearFix();
   },
 
   fetchTickets: function() {
@@ -296,6 +303,15 @@ Page({
   // Scan → the server stamps the arrival mark (arrivedAt/checkedInAt) plus
   // scannedAt on the caller's own registration → a success toast, nothing in
   // between. The counter's tap stays available as the manual fallback.
+  //
+  // Venue geofence (server-owned; see manageApplications/geofence.js and the
+  // clientAuth confirmArrival integration). The first call carries no location
+  // unless a fix the guest shared moments ago is still fresh — venues with the
+  // fence OFF check in exactly as before, with no location prompt at all.
+  // Only when the server answers GEOFENCE_UNAVAILABLE does the page ask for
+  // explicit consent, take one GCJ-02 fix and retry once. GEOFENCE_OUTSIDE is
+  // a refusal with its own message; an unknown/imprecise/declined location is
+  // a different message, never shown as "outside".
   openScanner() {
     wx.scanCode({
       onlyFromCamera: true,
@@ -304,16 +320,41 @@ Page({
     })
   },
 
+  // Door tokens are `eventId.exp.sig` (manageApplications issueCheckinToken).
+  // Only the first segment is read here — no signature check client-side; the
+  // server validates it. Used solely to address the post-check-in geofence
+  // reports when the server's reply doesn't name the event.
+  _eventIdFromToken(token) {
+    const head = String(token || '').split('.')[0]
+    return head && /^\d+$/.test(head) ? head : ''
+  },
+
+  // A fix the guest consented to for a previous attempt in the last minute
+  // (the QR rotates every 20 s, so a rescan right after a refusal is common).
+  // Memory only — never storage — and dropped on unload/success.
+  _freshFix() {
+    const f = this._fix
+    if (!f) return null
+    if (Date.now() - f.at > checkinLocation.FIX_REUSE_MS) { this._fix = null; return null }
+    return f
+  },
+
+  _clearFix() { this._fix = null },
+
+  _callConfirmArrival(token, location) {
+    const data = { action: 'confirmArrival', token }
+    if (location) data.location = location
+    return this.cloud.callFunction({ name: 'clientAuth', data })
+      .then(res => (res && res.result) || {})
+  },
+
   async _confirmScan(token) {
     wx.showLoading({ title: 'Checking...', mask: true })
     try {
-      const res = await this.cloud.callFunction({
-        name: 'clientAuth',
-        data: { action: 'confirmArrival', token }
-      })
+      const cached = this._freshFix()
+      const result = await this._confirmWithGeofence(token, cached ? cached.location : null, true)
       wx.hideLoading()
-      const result = res.result || {}
-      if (!result.success) throw new Error(result.message || 'Failed')
+      if (!result) return // a geofence refusal was already explained to the guest
       if (result.invalid) {
         const messages = {
           expired: 'The code has rotated. Please scan the new one.',
@@ -335,11 +376,162 @@ Page({
       }
       wx.vibrateShort({ type: 'medium' })
       wx.showToast({ title: "You're checked in", icon: 'success', duration: 2500 })
+      this._clearFix()
+      this._afterCheckIn(result, token)
     } catch (err) {
       wx.hideLoading()
       console.error('[scan] confirm failed:', err)
       wx.showToast({ title: 'Connection error', icon: 'none' })
     }
+  },
+
+  // Calls confirmArrival and translates the geofence answers. Resolves the
+  // accepted result, or null after showing the refusal dialog. `allowPrompt`
+  // is true for the first attempt of a scan and false for the retry, so one
+  // scan never asks for location twice.
+  async _confirmWithGeofence(token, location, allowPrompt) {
+    const result = await this._callConfirmArrival(token, location)
+    if (result.success) return result
+    const code = result.code
+    if (code !== 'GEOFENCE_OUTSIDE' && code !== 'GEOFENCE_UNAVAILABLE') {
+      throw new Error(result.message || 'Failed') // non-geofence failure → the caller's generic error path
+    }
+    if (code === 'GEOFENCE_OUTSIDE') { this._showOutside(result); return null }
+    // GEOFENCE_UNAVAILABLE — no usable fix reached the server (missing, stale,
+    // imprecise, or a venue misconfiguration). Only a missing/insufficient fix
+    // is worth a retry with a fresh one.
+    if (!allowPrompt) { this._showUnknownLocation(result); return null }
+    wx.hideLoading()
+    const acquired = await checkinLocation.acquireFix({
+      onLocating: () => wx.showLoading({ title: 'Locating...', mask: true })
+    })
+    wx.hideLoading()
+    if (acquired.status === 'granted') {
+      this._fix = { location: acquired.location, at: Date.now() }
+      wx.showLoading({ title: 'Checking...', mask: true })
+      return this._confirmWithGeofence(token, acquired.location, false)
+    }
+    this._showLocationUnavailable(acquired)
+    return null
+  },
+
+  _showOutside(result) {
+    const distance = result && typeof result.distance === 'number' ? Math.round(result.distance) : null
+    const where = 'You are outside the venue area. Please move closer to the venue and try again.'
+    wx.showModal({
+      title: 'Outside the check-in area',
+      content: where + (distance != null ? ' Approximate distance: ' + distance + ' m.' : ''),
+      showCancel: false
+    })
+  },
+
+  _showUnknownLocation(result) {
+    const fallback = 'Your phone did not return a precise enough location. Step outside for a clearer signal and scan again, or see the door staff.'
+    wx.showModal({
+      title: 'We could not confirm your location',
+      content: (result && result.message) || fallback,
+      showCancel: false
+    })
+  },
+
+  // Distinct from "outside": the guest never got as far as a usable fix.
+  _showLocationUnavailable(acquired) {
+    if (acquired.status === 'denied') {
+      wx.showModal({
+        title: 'Location access is off',
+        content: 'This venue checks that you are at the door, so check-in needs your location. Allow location access for The List, then scan again — or see the door staff.',
+        confirmText: 'Open Settings',
+        cancelText: 'Not now',
+        success: async ({ confirm }) => { if (confirm) await checkinLocation.openLocationSettings() }
+      })
+      return
+    }
+    if (acquired.status === 'declined') {
+      wx.showModal({
+        title: 'Location needed to check in',
+        content: 'This venue checks that you are at the door, so check-in needs your location. Scan again and choose "Share location", or see the door staff.',
+        showCancel: false
+      })
+      return
+    }
+    this._showUnknownLocation(null)
+  },
+
+  // ─── Post-check-in geofence watch (opt-in, foreground only) ────────────
+  //
+  // Runs only for venues with the fence ON. Asks `getGuestGeofenceState` for the
+  // fence, then shows an explicit "Allow 15 min" dialog — never starts without
+  // that tap. While THIS SCREEN stays open, confirmed inside↔outside transitions
+  // (60 s throttle) are reported to `reportGuestGeofence`. Stopped on hide,
+  // unload, a location error, or after 15 minutes. No background monitoring.
+  async _afterCheckIn(result, token) {
+    const eventId = (result && result.eventId) || this._eventIdFromToken(token)
+    if (!eventId || !this.cloud) return
+    if (checkinLocation.isTracking() && this._trackingEventId === eventId) return
+    let state = null
+    try {
+      const res = await this.cloud.callFunction({ name: 'clientAuth', data: { action: 'getGuestGeofenceState', eventId } })
+      state = (res && res.result) || null
+    } catch (err) {
+      console.error('[geofence] state failed:', err)
+      return
+    }
+    if (!this._walletVisible) return // the guest already left this screen
+    const fence = state && state.success ? state.geofence : null
+    if (!fence || fence.enabled === false || !(fence.radiusMeters > 0)) return // fence OFF → nothing to watch
+    const confirmed = await checkinLocation.confirm(
+      'Keep your check-in accurate?',
+      'While this screen stays open, The List can check whether you remain at the venue. Confirmed absence for 15 minutes may end free entry. Tracking stops when you leave this screen; it cannot monitor in the background.',
+      'Allow while open',
+      'No thanks'
+    )
+    if (!confirmed || !this._walletVisible) return
+    const started = await checkinLocation.startTracking({
+      eventId,
+      fence,
+      initialState: state.state,
+      onReport: report => this._reportGeofence(report)
+    })
+    if (started.started) this._trackingEventId = eventId
+  },
+
+  // Fire-and-forget: the server classifies and records the transition; the
+  // client never decides what a transition means for the door.
+  _reportGeofence(report) {
+    if (!this.cloud) return
+    this.cloud.callFunction({
+      name: 'clientAuth',
+      data: { action: 'reportGuestGeofence', eventId: report.eventId, location: report.location }
+    }).then(response => {
+      const result = response && response.result
+      if (result && result.stopped) { checkinLocation.stopTracking(); this._trackingEventId = null }
+      if (result && result.revoked) wx.showModal({ title: 'Free entry ended',
+        content: 'Your previous visit is saved, but free re-entry is no longer available.', showCancel: false })
+    }).catch(() => {})
+  },
+
+  // ─── Privacy-authorization gate (app.js onNeedPrivacyAuthorization) ──────
+  // Location APIs are privacy-sensitive: when WeChat needs (re-)agreement to
+  // the privacy guideline it calls the top page's showPrivacyModal. Without
+  // this, app.js would auto-disagree and wx.getLocation would fail.
+  showPrivacyModal() {
+    this.setData({ showPrivacyModal: true });
+  },
+
+  onAgreePrivacyAuthorization() {
+    if (app.globalData.privacyResolve) {
+      app.globalData.privacyResolve({ event: 'agree' });
+      app.globalData.privacyResolve = null;
+    }
+    this.setData({ showPrivacyModal: false });
+  },
+
+  onDisagreePrivacyAuthorization() {
+    if (app.globalData.privacyResolve) {
+      app.globalData.privacyResolve({ event: 'disagree' });
+      app.globalData.privacyResolve = null;
+    }
+    this.setData({ showPrivacyModal: false });
   },
 
   onPullDownRefresh: function() {

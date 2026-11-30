@@ -37,6 +37,10 @@
     ]
   },
   "style": "v2",
+  "permission": {
+    "scope.userLocation": { "desc": "Used to confirm your presence at the venue for QR check-in" }
+  },
+  "requiredPrivateInfos": ["getLocation", "startLocationUpdate", "onLocationChange"],
   "darkmode": true,
   "themeLocation": "theme.json",
   "sitemapLocation": "sitemap.json",
