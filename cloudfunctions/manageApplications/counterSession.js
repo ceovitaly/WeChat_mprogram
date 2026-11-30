@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const geofence = require('./geofence');
 
 const enforcement = () => process.env.COUNTER_SESSION_ENFORCEMENT === 'ENFORCED';
 const now = () => Date.now();
@@ -147,7 +148,7 @@ async function release(db, caller, token, type = 'COUNTER_LOGOUT') {
   }
 }
 
-async function begin(db, caller, password, eventId) {
+async function begin(db, caller, password, eventId, location) {
   if (caller.role !== 'counter' || typeof password !== 'string' || !password.trim() || !eventId) return result('COUNTER_INVALID_PASSWORD', 'Invalid password');
   const matches = await db.collection('venues').where({ password: password.trim() }).limit(2).get();
   const venue = matches.data && matches.data[0];
@@ -156,12 +157,15 @@ async function begin(db, caller, password, eventId) {
   const ev = evRes && evRes.data;
   if (!ev || ended(ev) || (ev.venueId ? ev.venueId !== venue._id : ev.venueName !== venue.name)) return result('COUNTER_SESSION_INVALID', 'Event unavailable');
   const sessionId = crypto.randomBytes(32).toString('hex');
+  const arrivalId = crypto.randomBytes(16).toString('hex');
   try {
     return await db.runTransaction(async tx => {
       const staff = (await tx.collection('staff').doc(caller._id).get()).data;
       if (!staff || staff.role !== 'counter' || staff.lastOpenid !== caller.lastOpenid) throw new Error('COUNTER_SESSION_INVALID');
       const current = (await tx.collection('venues').doc(venue._id).get()).data;
       if (!current || current.password !== password.trim()) throw new Error('COUNTER_INVALID_PASSWORD');
+      const arrival = geofence.verify(current, location);
+      if (!arrival.ok) throw new Error(arrival.code);
       const activeEvent = (await tx.collection('events').doc(eventId).get()).data;
       if (ended(activeEvent) || (activeEvent.venueId ? activeEvent.venueId !== current._id : activeEvent.venueName !== current.name)) throw new Error('COUNTER_SESSION_INVALID');
       const old = current.counterSession;
@@ -187,6 +191,13 @@ async function begin(db, caller, password, eventId) {
         startedAt: db.serverDate(), lastActiveAt: db.serverDate(), expiresAt: eventEndMs(activeEvent) };
       await tx.collection('venues').doc(current._id).update({ data: { counterSession: session } });
       await tx.collection('staff').doc(staff._id).update({ data: { counterSessionGuardAt: db.serverDate() } });
+      if (current.geolocationVerification === true) {
+        await tx.collection('counter_session_history').doc(arrivalId).set({ data: {
+          ...auditData(db, 'COUNTER_ARRIVAL_CONFIRMED', current, staff,
+            { eventId, eventTitle: activeEvent.title, result: 'success', reason: 'geofence_verified' }),
+          operationId: arrivalId
+        } });
+      }
       if (old && old.idHash) {
         const replaced = sameOwner && oldActive;
         const endType = replaced ? 'COUNTER_LOGOUT' : oldEventEnded ? 'COUNTER_EVENT_COMPLETED' : 'COUNTER_SESSION_EXPIRED';
@@ -202,6 +213,11 @@ async function begin(db, caller, password, eventId) {
       return { success: true, venue: { _id: current._id, name: current.name }, sessionId };
     });
   } catch (e) {
+    if (e.message === 'GEOFENCE_OUTSIDE' || e.message === 'GEOFENCE_UNAVAILABLE') {
+      await log(db, 'COUNTER_ARRIVAL_DENIED', venue, caller, { eventId, eventTitle: ev.title,
+        reason: e.message === 'GEOFENCE_OUTSIDE' ? 'outside_geofence' : 'location_unverified', result: 'denied' });
+      return result(e.message, e.message === 'GEOFENCE_OUTSIDE' ? 'You are outside the venue area.' : 'Unable to confirm your location. Please retry.');
+    }
     if (e.message === 'COUNTER_VENUE_OCCUPIED') {
       await log(db, 'COUNTER_LOGIN_DENIED', venue, caller, { eventId, eventTitle: ev.title, reason: 'occupied', result: 'denied' });
       return result('COUNTER_VENUE_OCCUPIED', 'Venue is currently occupied');

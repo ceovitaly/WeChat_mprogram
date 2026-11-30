@@ -87,6 +87,10 @@
     "enablePullDownRefresh": false
   },
   "style": "v2",
+  "permission": {
+    "scope.userLocation": { "desc": "Used to confirm Counter arrival before starting a venue work session" }
+  },
+  "requiredPrivateInfos": ["getLocation", "chooseLocation"],
   "darkmode": true,
   "themeLocation": "theme.json",
   "sitemapLocation": "sitemap.json"

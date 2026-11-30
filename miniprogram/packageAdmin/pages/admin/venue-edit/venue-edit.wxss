@@ -44,6 +44,13 @@
 }
 
 .field-picker { flex: 1; }
+
+/* ── Check-in geofence ── */
+.geofence-radius { min-width: 120rpx; text-align: right; padding-left: 0; }
+.geofence-unit { margin-left: 12rpx; font-size: 28rpx; color: var(--text-3); }
+.geofence-hint { padding: 20rpx 28rpx 24rpx; }
+.geofence-hint-text { font-size: 24rpx; line-height: 1.5; color: var(--text-2); }
+
 .session-card { display: flex; flex-direction: column; gap: 12rpx; padding: 24rpx; color: var(--text); }
 .session-action { color: #ff3b30; padding: 12rpx 0; }
 .session-refresh { color: var(--text-3); padding: 12rpx 0; }

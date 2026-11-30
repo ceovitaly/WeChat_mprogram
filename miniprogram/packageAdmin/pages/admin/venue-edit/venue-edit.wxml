@@ -63,9 +63,50 @@
       <text class="field-label">Address</text>
       <text class="field-picker {{address ? '' : 'field-placeholder'}}">{{address || 'Set on map'}}</text>
     </view>
+    <view class="field-row">
+      <text class="field-label">Latitude (GCJ-02)</text>
+      <input class="field-input" type="digit" value="{{latitude}}" bindinput="onLatitudeInput" placeholder="Latitude" />
+    </view>
+    <view class="field-row">
+      <text class="field-label">Longitude (GCJ-02)</text>
+      <input class="field-input" type="digit" value="{{longitude}}" bindinput="onLongitudeInput" placeholder="Longitude" />
+    </view>
     <view wx:if="{{latitude || longitude}}" class="field-row" bindtap="openInMaps">
       <text class="field-label">Open in Maps</text>
       <text class="field-picker">View ›</text>
+    </view>
+  </view>
+</view>
+
+<!-- Check-in geofence. OFF by default — switching it on makes every QR
+     check-in at this venue require a GCJ-02 fix inside `radius` metres of
+     the Location above (verified server-side). Guests confirmed outside are
+     refused; a guest whose location is unknown/imprecise is refused with a
+     distinct message. The centre is never edited here: it IS the venue
+     location, so there is one thing to keep correct. -->
+<view class="section">
+  <text class="section-title">Check-in geofence</text>
+  <view class="card">
+    <view class="field-row">
+      <text class="field-label">Require location</text>
+      <switch checked="{{geofenceEnabled}}" bindchange="toggleGeofence" color="#007AFF" />
+    </view>
+    <view wx:if="{{geofenceEnabled}}" class="field-row">
+      <text class="field-label">Radius</text>
+      <input
+        class="field-input geofence-radius"
+        type="number"
+        placeholder="150"
+        placeholder-class="field-placeholder"
+        value="{{geofenceRadius}}"
+        bindinput="onGeofenceRadiusInput"
+        confirm-type="done"
+      />
+      <text class="geofence-unit">m</text>
+    </view>
+    <view class="geofence-hint">
+      <text wx:if="{{geofenceEnabled}}" class="geofence-hint-text">Guests must be within {{geofenceRadius}} m of the venue location (GCJ-02 {{latitude}}, {{longitude}}) to check in by QR. A guest outside is refused; an unknown or imprecise location is reported separately. Guests consent to location sharing on their own phone.</text>
+      <text wx:else class="geofence-hint-text">Off — QR check-in works from anywhere. Turn on to verify guests are at the venue.</text>
     </view>
   </view>
 </view>

@@ -553,6 +553,12 @@ Page({
   // sit in its place. kind: 'general' (guest list) or 'promoters' (the Export
   // rollup replica). The server builds on demand for events closed before
   // report generation existed, so the buttons always work.
+  openActivityReport() {
+    const { eventId, eventTitle, venueName } = this.data
+    if (!eventId) return
+    wx.navigateTo({ url: '/packageAdmin/pages/admin/history-timeline/history-timeline?eventId=' + encodeURIComponent(eventId)
+      + '&eventTitle=' + encodeURIComponent(eventTitle || '') + '&venueName=' + encodeURIComponent(venueName || '') + '&state=closed' })
+  },
   async downloadReport(e) {
     if (this._downloading) return
     const { kind } = e.currentTarget.dataset

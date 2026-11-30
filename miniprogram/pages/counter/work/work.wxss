@@ -13,6 +13,7 @@ page {
   display: flex;
   flex-direction: column;
 }
+.arrival-confirm { padding: 24rpx; color: #fff; background: #22784d; text-align: center; }
 
 /* ══ STEP 1 ══ */
 

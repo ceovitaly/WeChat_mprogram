@@ -3,6 +3,8 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 const counterSession = require('./counterSession');
 const activityHistory = require('./activityHistory');
+const activityArchive = require('./activityArchive');
+const geofence = require('./geofence');
 const { createToken: createCheckinToken } = require('./checkinTokens');
 
 // ─── Door check-in tokens ───────────────────────────────────────────────────
@@ -16,38 +18,6 @@ const { createToken: createCheckinToken } = require('./checkinTokens');
 // One code per counter tap (manual refresh); 20s display window, per spec —
 // expiry kills replays/screenshots.
 const CHECKIN_TTL_SEC = 20;
-const MAX_DELETE_BATCHES = 50;
-const DELETE_EMPTY_ROUNDS = 5;
-
-async function drainEventRegistrations(eventId) {
-  let removed = 0;
-  let batchCount = 0;
-  let emptyRounds = 0;
-  while (true) {
-    const regsRes = await db.collection('registrations')
-      .where({ eventId })
-      .field({ _id: true })
-      .limit(1000)
-      .get();
-    const registrations = regsRes.data || [];
-    if (registrations.length > 0 && batchCount >= MAX_DELETE_BATCHES) {
-      return { removed, settled: false };
-    }
-    if (registrations.length === 0) {
-      emptyRounds++;
-      if (emptyRounds >= DELETE_EMPTY_ROUNDS) break;
-      await new Promise(resolve => setTimeout(resolve, 100));
-      continue;
-    }
-    emptyRounds = 0;
-    await Promise.all(registrations.map(r =>
-      db.collection('registrations').doc(r._id).remove()
-    ));
-    removed += registrations.length;
-    batchCount++;
-  }
-  return { removed, settled: emptyRounds >= DELETE_EMPTY_ROUNDS };
-}
 
 // ─── Registration financial guard ──────────────────────────────────────────
 // Shared by every bulk registration removal below (event deletion, orphan
@@ -314,13 +284,16 @@ async function buildEventReports(db, eventDoc) {
       const res = await db.collection('registrations')
         .where({ eventId })
         .orderBy('promoterName', 'asc')
+        .orderBy('_id', 'asc')
         .skip(offset)
         .limit(1000)
         .field(REG_FIELDS)
         .get();
-      const page = res.data || [];
+      if (!res || !Array.isArray(res.data)) throw new Error('Incomplete report registrations');
+      const page = res.data;
       regs.push(...page);
       if (page.length < 1000) break;
+      if (offset + 1000 >= 50000) throw new Error('Report registration limit reached');
     }
     const healed = await healGuestPhones(db, regs);
     regs.forEach(r => { r.phone = r.guestPhone || healed[r._openid] || ''; });
@@ -473,8 +446,11 @@ async function buildEventReports(db, eventDoc) {
     if (lapGuests.length > 0) { rows.push([]); addSection('Late After Party', lapGuests, false); }
     if (extraGuests.length > 0) { rows.push([]); addSection('Extra', extraGuests, false); }
 
+    const existingReport = await db.collection('reports').doc('r_' + eventId).get().catch(() => null);
     await db.collection('reports').doc('r_' + eventId).set({
       data: {
+        ...(existingReport && existingReport.data && existingReport.data.activityHistoryReport
+          ? { activityHistoryReport: existingReport.data.activityHistoryReport } : {}),
         eventId,
         eventTitle: eventDoc.title || '',
         venueName: eventDoc.venueName || '',
@@ -495,11 +471,101 @@ async function buildEventReports(db, eventDoc) {
   }
 }
 
-// Until a verified activity archive exists, retain all closed-event rows.
-// The former timer deleted registrations after seven days even when removal
-// failed midway and marked the event archived regardless. Fail closed instead.
+// Report 3 archive for one closed event (activityArchive.archiveEvent): snapshot
+// the live history rows → build the XLSX → upload → download and verify →
+// record it → only then delete exactly those verified rows. Never throws; the
+// result says whether the archive exists and what was purged.
+async function refreshActivityReport(eventId) {
+  try {
+    const result = await activityArchive.archiveEvent(cloud, db, eventId);
+    console.log('[activity-archive]', JSON.stringify({ eventId, purged: result.purged, remaining: result.remaining,
+      added: result.added, parts: result.record.parts.length, purgeEnabled: result.purgeEnabled }));
+    return Object.assign({ ok: true }, result);
+  } catch (e) {
+    console.warn('[activity-archive] deferred', eventId, e && e.message);
+    return { ok: false, code: (e && e.message) || 'ARCHIVE_FAILED' };
+  }
+}
+
+// Timer sweep (server-only invocation, see exports.main). Registrations are
+// retained — published Wallet/Counter clients still read them directly — so the
+// sweep archives, verifies and then removes only each closed event's operational
+// history rows. Bounded per run; an event that keeps failing is backed off for a
+// day so it cannot starve the rest of the queue.
 async function archiveClosedEvents(db) {
-  return { success: true, archived: 0, candidates: 0, deferred: 'ARCHIVE_NOT_VERIFIED' };
+  const started = Date.now();
+  const _ = db.command;
+  const res = await db.collection('events').where(_.and([
+    { isClosed: true }, { activityArchived: _.neq(true) }, { deleting: _.neq(true) },
+    _.or([{ activityArchiveError: _.exists(false) }, { 'activityArchiveError.at': _.lt(started - 86400000) }])
+  ])).orderBy('closedAt', 'asc').limit(20).field({ _id: true }).get();
+  const ids = (res && Array.isArray(res.data) ? res.data : []).map(e => e._id);
+  let archived = 0, deferred = 0, purged = 0;
+  for (const eventId of ids) {
+    if (Date.now() - started > 35000) { deferred++; continue; }
+    const r = await refreshActivityReport(eventId);
+    if (r.ok) { archived++; purged += r.purged; continue; }
+    deferred++;
+    if (r.code !== 'ARCHIVE_BUSY') {
+      await db.collection('events').doc(eventId).update({ data: { activityArchiveError: { code: r.code, at: Date.now() } } }).catch(() => {});
+    }
+  }
+  return { success: true, candidates: ids.length, archived, deferred, purged, registrationsRetained: true };
+}
+
+// Paged archive read for the History UI (admin only). The archived rows are the
+// verified Report 3 parts; rows still live (written after the last archive run,
+// or left behind by a failed purge) are merged on top. A closed event without an
+// archive gets one now; anything that cannot be verified is refused — the live
+// timeline is never passed off as the complete archive.
+async function serveActivityReport(eventId, request) {
+  if (!activityArchive.validEventId(eventId)) return { success: false, message: 'Forbidden' };
+  let archive = await activityArchive.archivedEventRows(cloud, db, eventId);
+  const liveCount = await db.collection(activityArchive.HISTORY).where({ eventId }).count();
+  if (!liveCount || typeof liveCount.total !== 'number') return { success: false, message: 'Activity archive unavailable', code: 'ARCHIVE_READ_FAILED' };
+  if (archive.record && archive.ready && (liveCount.total > 0 || request.refresh === true)) {
+    await refreshActivityReport(eventId);
+    archive = await activityArchive.archivedEventRows(cloud, db, eventId);
+  }
+  if (!archive.record) {
+    const evRes = await db.collection('events').where({ _id: eventId }).limit(1).get();
+    const ev = evRes && Array.isArray(evRes.data) ? evRes.data[0] : null;
+    if (!ev || !ev.isClosed || ev.deleting) return { success: false, message: 'Event is not closed' };
+    const r = await refreshActivityReport(eventId);
+    if (!r.ok) return { success: false, message: 'Activity archive unavailable', code: r.code };
+    archive = await activityArchive.archivedEventRows(cloud, db, eventId);
+  }
+  if (!archive.ready) return { success: false, message: 'Activity archive unavailable', code: archive.error || 'ARCHIVE_INCOMPLETE' };
+  const byId = new Map(archive.rows.slice().sort(activityArchive.newestFirst).map(r => [r._id, r]));
+  const live = await activityArchive.collect(db, eventId);
+  live.forEach(r => byId.set(r._id, r));
+  const merged = [...byId.values()].sort(activityArchive.newestFirst);
+  const offset = Math.max(0, Math.min(100000, Number(request.offset) || 0));
+  const limit = Math.max(1, Math.min(50, Number(request.limit) || 20));
+  return { success: true, report: activityArchive.publicRecord(archive.record), data: merged.slice(offset, offset + limit),
+    nextOffset: offset + Math.min(limit, Math.max(0, merged.length - offset)), hasMore: offset + limit < merged.length,
+    total: merged.length, archivedRows: archive.rows.length, liveRows: live.length };
+}
+
+// Report 3 as the stored workbook, in base64 chunks through this authenticated
+// action: the file never becomes client-downloadable and no fileID is exposed.
+// Every chunk is served from a copy that was re-downloaded and re-verified.
+const ACTIVITY_REPORT_CHUNK = 384 * 1024;
+async function serveActivityReportFile(eventId, request) {
+  if (!activityArchive.validEventId(eventId)) return { success: false, message: 'Forbidden' };
+  if (!request.offset) {
+    const refreshed = await serveActivityReport(eventId, { refresh: true });
+    if (!refreshed.success) return refreshed;
+  }
+  const archive = await activityArchive.archivedEventRows(cloud, db, eventId);
+  if (!archive.ready || !archive.record) return { success: false, message: 'Report 3 unavailable', code: archive.error || 'ARCHIVE_MISSING' };
+  const bytes = await activityArchive.verifiedReport3(cloud, archive.record);
+  if (bytes.length > 16 * 1024 * 1024) return { success: false, message: 'Report 3 too large to transfer' };
+  const offset = Math.max(0, Math.min(bytes.length, Number(request.offset) || 0));
+  const end = Math.min(bytes.length, offset + ACTIVITY_REPORT_CHUNK);
+  return { success: true, data: bytes.slice(offset, end).toString('base64'), offset, nextOffset: end,
+    total: bytes.length, done: end >= bytes.length, fileName: activityArchive.reportFileName(archive.record),
+    sha256: archive.record.report3.sha256 };
 }
 
 // Compatible event-deletion hotfix: no auth, environment or payment changes.
@@ -508,8 +574,7 @@ async function deleteEventSafely(db, targetId, context, caller) {
   const budgetMs = 40000;
   const batchSize = 100;
   const maxBatches = 50;
-  // Same guard as the bulk hygiene actions (isFinancialRegistration), plus
-  // every field it reads so the compare-and-delete selector below covers them.
+  // Keep financial preflight even though linked registrations now block deletion.
   const financialFields = REG_FINANCIAL_FIELDS.slice();
   const projection = { _id: true, eventId: true };
   financialFields.forEach(key => { projection[key] = true; });
@@ -562,49 +627,6 @@ async function deleteEventSafely(db, targetId, context, caller) {
     }
   }
 
-  async function drainFreeRegistrations() {
-    let removed = 0;
-    let batches = 0;
-    let emptyRounds = 0;
-    while (emptyRounds < 5) {
-      budget();
-      await ensureNoOrders();
-      const result = await db.collection('registrations').where({ eventId: targetId })
-        .field(projection).limit(batchSize).get();
-      const rows = result.data;
-      if (!Array.isArray(rows)) fail('EVENT_DELETE_UNVERIFIED', 'Could not read the registration deletion batch.');
-      if (!rows.length) {
-        emptyRounds++;
-        if (emptyRounds < 5) await new Promise(resolve => setTimeout(resolve, 100));
-        continue;
-      }
-      if (batches >= maxBatches) fail('EVENT_DELETE_RETRY', 'Registration deletion reached its safe batch limit. Please retry.');
-      if (rows.some(financial)) fail('EVENT_HAS_PAID_TICKETS', 'A financial ticket appeared during deletion. It was preserved; deletion stopped.');
-      emptyRounds = 0;
-      for (let offset = 0; offset < rows.length; offset += 10) {
-        budget();
-        const counts = await Promise.all(rows.slice(offset, offset + 10).map(async row => {
-          // Compare all financial fields atomically. A concurrent free-to-paid
-          // upgrade must make the deletion selector stop matching this row.
-          const selector = { _id: row._id, eventId: targetId };
-          financialFields.forEach(key => {
-            selector[key] = Object.prototype.hasOwnProperty.call(row, key)
-              ? row[key] : db.command.exists(false);
-          });
-          const deleted = await db.collection('registrations').where(selector).remove();
-          if (deleted.stats && deleted.stats.removed === 1) return 1;
-          const remaining = await db.collection('registrations').where({ _id: row._id }).count();
-          if (!remaining || remaining.total !== 0) {
-            fail('EVENT_DELETE_RETRY', 'A ticket changed or could not be removed. It was preserved; please retry.');
-          }
-          return 0;
-        }));
-        removed += counts.reduce((total, count) => total + count, 0);
-      }
-      batches++;
-    }
-    return removed;
-  }
 
   try {
     if (typeof targetId !== 'string' || !targetId) fail('INVALID_EVENT_ID', 'No valid event ID provided.');
@@ -612,6 +634,10 @@ async function deleteEventSafely(db, targetId, context, caller) {
     // closed on unavailable collections/queries; never guess a zero count.
     await ensureNoOrders();
     await ensureNoPaidTickets();
+    const verifiedArchive = await activityArchive.archivedEventRows(cloud, db, targetId);
+    if (!verifiedArchive || !verifiedArchive.ready)
+      fail('EVENT_DELETE_ARCHIVE_REQUIRED', 'Close the event and verify Report 3 before permanent deletion.');
+    await activityArchive.verifiedReport3(cloud, verifiedArchive.record);
     const existing = await db.collection('events').where({ _id: targetId }).limit(1).get();
     if (!Array.isArray(existing.data)) fail('EVENT_DELETE_UNVERIFIED', 'Could not read the event.');
     const eventDoc = existing.data[0];
@@ -659,7 +685,12 @@ async function deleteEventSafely(db, targetId, context, caller) {
     }
     await ensureNoOrders();
     await ensureNoPaidTickets();
-    const firstRemoved = await drainFreeRegistrations();
+    // Published Wallet clients still read registrations. Never remove them as
+    // a side effect of deleting an event until their archival migration ships.
+    const tickets = await db.collection('registrations').where({ eventId: targetId }).count();
+    if (!tickets || typeof tickets.total !== 'number')
+      fail('EVENT_DELETE_UNVERIFIED', 'Could not verify linked registrations.');
+    if (tickets.total) fail('EVENT_DELETE_HAS_REGISTRATIONS', 'Preserve registrations until their archive and client migration are verified.');
     await ensureNoOrders();
     await ensureNoPaidTickets();
     budget();
@@ -668,11 +699,13 @@ async function deleteEventSafely(db, targetId, context, caller) {
       const snapshot = (await tx.collection('events').doc(targetId).get()).data;
       if (!snapshot) return;
       if (ownsGate && snapshot.deletionOperationId !== operationId) fail('EVENT_DELETE_RETRY', 'Deletion gate changed.');
+      const linked = await tx.collection('registrations').where({ eventId: targetId }).count();
+      if (!linked || linked.total !== 0) fail('EVENT_DELETE_HAS_REGISTRATIONS', 'Linked registrations must be preserved.');
       await tx.collection('events').doc(targetId).remove();
       await activityHistory.append(tx, db, 'EVENT_DELETED', caller, null, snapshot,
         { _id: targetId, name: snapshot.title }, {}, deletionAuditId);
     });
-    const finalRemoved = await drainFreeRegistrations();
+
     const [events, registrations] = await Promise.all([
       db.collection('events').where({ _id: targetId }).count(),
       db.collection('registrations').where({ eventId: targetId }).count()
@@ -681,7 +714,7 @@ async function deleteEventSafely(db, targetId, context, caller) {
       fail('EVENT_DELETE_UNVERIFIED', 'Event deletion is not complete. Please retry; success was not confirmed.');
     }
     return { success: true, removedEvent: true,
-      removedRegistrations: firstRemoved + finalRemoved,
+      removedRegistrations: 0,
       remainingEvents: 0, remainingRegistrations: 0 };
   } catch (error) {
     // Leave ordinary closure in place, but release OUR deleting marker so a
@@ -721,16 +754,34 @@ exports.main = async (event, context) => {
   if (caller.role !== 'admin' && !COUNTER_ALLOWED_ACTIONS.includes(action)) {
     return { success: false, message: 'Forbidden' };
   }
-  if (action === 'historyVenues' || action === 'historyEvents' || action === 'historyTimeline' || action === 'historySessions') {
+  if (action === 'historyVenues' || action === 'historyEvents' || action === 'historyTimeline' || action === 'historySessions' ||
+      action === 'getEventActivityReport' || action === 'getEventActivityReportFile') {
     if (caller.role !== 'admin') return { success: false, message: 'Forbidden' };
     try {
       if (action === 'historyVenues') return await activityHistory.venuePage(db, event);
       if (action === 'historyEvents') return await activityHistory.eventPage(db, event);
-      if (action === 'historySessions') return await activityHistory.sessions(db, event);
-      return await activityHistory.timeline(db, event);
-    } catch (_) { return { success: false, message: 'History unavailable' }; }
+      if (action === 'getEventActivityReport') return await serveActivityReport(eventId, event);
+      if (action === 'getEventActivityReportFile') return await serveActivityReportFile(eventId, event);
+      // Archived sessions (Report 3 parts) for the venue's most recently archived
+      // events are merged with live ones; the bound is reported as archivedOmitted.
+      if (action === 'historySessions') {
+        const archive = await activityArchive.archivedVenueRows(cloud, db, event.venueId === '__global__' ? '' : event.venueId, '');
+        return await activityHistory.sessions(db, event, archive, activityArchive.summarizeSession);
+      }
+      // Event timeline: verified archive parts merged with the live rows.
+      const archive = event.eventId ? await activityArchive.archivedEventRows(cloud, db, event.eventId) : null;
+      let timelineRequest = event;
+      if (event.eventId && !event.venueId) {
+        const ev = await db.collection('events').doc(event.eventId).get();
+        timelineRequest = { ...event, venueId: ev && ev.data && ev.data.venueId || archive && archive.record && archive.record.venueId || '' };
+      }
+      return await activityHistory.timeline(db, timelineRequest, archive);
+    } catch (e) {
+      console.warn('[history]', action, e && e.message);
+      return { success: false, message: 'History unavailable' };
+    }
   }
-  if (action === 'beginCounterSession') return counterSession.begin(db, caller, event.password, event.eventId);
+  if (action === 'beginCounterSession') return counterSession.begin(db, caller, event.password, event.eventId, event.location);
   if (action === 'prepareCounterVenue') {
     if (caller.role !== 'counter' || typeof event.password !== 'string' || !event.password.trim()) return { success: false, message: 'Invalid password' };
     const found = await db.collection('venues').where({ password: event.password.trim() }).limit(1).get();
@@ -746,7 +797,8 @@ exports.main = async (event, context) => {
         afterPartyCapacity: ev.afterPartyCapacity, lateAfterPartyCapacity: ev.lateAfterPartyCapacity
       };
     });
-    return { success: true, venue: { _id: venue._id, name: venue.name }, events: Object.values(byId) };
+    return { success: true, venue: { _id: venue._id, name: venue.name,
+      geolocationVerification: geofence.isEnabled(venue) }, events: Object.values(byId) };
   }
   if (action === 'heartbeatCounterSession') {
     const valid = await counterSession.validate(db, caller, event.counterSession, event.eventId, true);
@@ -1488,9 +1540,31 @@ exports.main = async (event, context) => {
             return { success: true };
           });
       }
-      await db.collection('registrations').doc(registrationId).update({
-        data: { arrivedAt: null, checkedInAt: null, scannedAt: null, updatedAt: db.serverDate() }
+      const historyId = activityHistory.id();
+      let correctedEventId = '';
+      await db.runTransaction(async tx => {
+        const reg = (await tx.collection('registrations').doc(registrationId).get()).data;
+        if (!reg) throw new Error('Registration not found');
+        correctedEventId = reg.eventId;
+        const ev = (await tx.collection('events').doc(reg.eventId).get()).data;
+        if (!ev || ev.archived || (ev.isClosed && (!ev.closedAt ||
+          Date.now() - new Date(ev.closedAt.$date || ev.closedAt).getTime() > 7 * 86400000))) {
+          throw new Error('Event amendment window closed');
+        }
+        if (!reg.arrivedAt && !reg.checkedInAt && !reg.scannedAt) return;
+        await tx.collection('registrations').doc(registrationId).update({
+          data: { arrivedAt: null, checkedInAt: null, scannedAt: null, updatedAt: db.serverDate() }
+        });
+        await activityHistory.append(tx, db, 'GUEST_UNCHECKED', caller, null,
+          Object.assign({ _id: reg.eventId }, ev), { _id: registrationId, name: reg.guestName },
+          { registrationId, guestId: reg._openid || '', reason: caller.role + '_correction',
+            before: { arrivedAt: reg.arrivedAt || null, scanned: !!reg.scannedAt },
+            after: { arrivedAt: null, scanned: false } }, historyId);
       });
+      // A closed event's Report 3 is rebuilt so the correction is archived and the
+      // live row removed again; on failure the row simply stays live until the next run.
+      const ev = await db.collection('events').doc(correctedEventId).get().catch(() => null);
+      if (ev && ev.data && (ev.data.isClosed || ev.data.activityArchived)) await refreshActivityReport(correctedEventId);
       return { success: true };
     } catch (e) {
       return { success: false, error: e.message };
@@ -1596,12 +1670,19 @@ exports.main = async (event, context) => {
     try {
       const { name, password, address, latitude, longitude } = event;
       if (!name || !password) return { success: false, message: 'Name and password required' };
+      const lat = Number(latitude || 0);
+      const lng = Number(longitude || 0);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180)
+        return { success: false, message: 'Invalid venue coordinates' };
+      const fence = event.geofence === undefined ? null : geofence.sanitizeConfig(event.geofence, { latitude: lat, longitude: lng });
+      if (fence && !fence.ok) return { success: false, message: fence.message };
       const venueData = {
         name: name.trim(),
         password: password.trim(),
         address: address || '',
-        latitude: latitude || 0,
-        longitude: longitude || 0,
+        latitude: lat,
+        longitude: lng,
+        ...(fence ? { geofence: fence.config } : {}),
         updatedAt: db.serverDate()
       };
       if (id) {
@@ -1915,8 +1996,9 @@ exports.main = async (event, context) => {
         await activityHistory.append(tx, db, 'EVENT_COMPLETED', caller, null, before,
           { _id: eventId, name: before.title }, { details: { status: { from: before.status || 'active', to: 'closed' } } }, historyId);
       });
+      const activityReport = await refreshActivityReport(eventId);
       if (closureSnapshot) purgedImages = await purgeEventImages(db, closureSnapshot).catch(() => 0);
-      return { success: true, purgedImages, reportBuilt };
+      return { success: true, purgedImages, reportBuilt, activityReportBuilt: activityReport.ok };
     } catch (e) {
       return { success: false, message: e.message };
     }
@@ -1955,6 +2037,13 @@ exports.main = async (event, context) => {
       }
       const evRes = await db.collection('events').doc(eventId).get().catch(() => null);
       if (!evRes || !evRes.data) return { success: false, message: 'Event not found' };
+      if (evRes.data.archived) {
+        // Legacy archival deleted registrations; rebuild only when the rows provably still exist.
+        const live = await db.collection('registrations').where({ eventId }).count().catch(() => null);
+        if (!live || typeof live.total !== 'number' || live.total === 0) {
+          return { success: false, message: 'Archived report missing; cannot rebuild from deleted registrations' };
+        }
+      }
       const built = await buildEventReports(db, Object.assign({ _id: eventId }, evRes.data));
       if (!built || !built.ok) return { success: false, message: 'Report could not be built' };
       const fresh = await db.collection('reports').doc('r_' + eventId).get().catch(() => null);
@@ -2101,6 +2190,7 @@ exports.main = async (event, context) => {
                 await activityHistory.append(tx, db, 'EVENT_AUTO_COMPLETED', null, null, live,
                   { _id: ev._id, name: live.title }, {}, auditId);
               });
+              await refreshActivityReport(ev._id);
               await purgeEventImages(db, ev).catch(() => {});
             }));
         }

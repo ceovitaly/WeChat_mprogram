@@ -37,6 +37,9 @@
 <!-- ══ STEP 2: EVENTS ══ -->
 <view wx:if="{{step === 'event'}}" class="step-event">
   <nav-bar title="{{venueName}}" show-back back-color="#FF3B30" auto-back="{{false}}" bind:back="leaveVenue" />
+  <view wx:if="{{geolocationVerification}}" class="arrival-confirm" bindtap="confirmArrival">
+    {{arrivalConfirmed ? 'Location ready · select an event to verify' : 'Confirm Arrival'}}
+  </view>
   <scroll-view class="step-scroll" scroll-y>
     <view wx:if="{{isLoading}}" class="empty-state">
       <text class="empty-text">Loading...</text>

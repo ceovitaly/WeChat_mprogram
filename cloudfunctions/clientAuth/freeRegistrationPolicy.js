@@ -1,6 +1,9 @@
 'use strict';
 
 const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
+// serverDate() and Date.now() come from different hosts. An arrival further
+// ahead than this is corrupt data, not a fresh visit.
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 function timestampMs(value) {
@@ -37,8 +40,13 @@ function eventHasFinished(ev, now) {
   return Number.isFinite(end) && now >= end;
 }
 
+// Any trace of an arrival means the guest showed up; the time may be unknown.
+function hasAttendanceMark(reg) {
+  return !!(reg && (reg.arrivedAt || reg.scannedAt || reg.checkedInAt));
+}
+
 function attendanceMs(reg, ev) {
-  if (!reg || (!reg.arrivedAt && !reg.scannedAt)) return NaN;
+  if (!hasAttendanceMark(reg)) return NaN;
   const checked = timestampMs(reg.checkedInAt);
   if (Number.isFinite(checked)) return checked;
   const scanned = timestampMs(reg.scannedAt);
@@ -48,15 +56,23 @@ function attendanceMs(reg, ev) {
   return NaN;
 }
 
+// Returns '' only when every fact needed to cancel the ticket is verified:
+// it is a free ticket, its event is still running on the same date, and the
+// guest has not arrived, or arrived less than three hours ago. Anything that
+// cannot be established keeps the ticket.
 function retentionReason(reg, ev, now) {
   if (!isFreeRegistration(reg)) return 'protected_ticket';
   if (eventHasFinished(ev, now)) return 'event_finished';
   const since = attendanceMs(reg, ev);
-  // A revoked arrival must not retain its exemption after a later new entry.
   const retainedAt = timestampMs(reg.freeVisitRetainedAt);
-  if (Number.isFinite(since) && Number.isFinite(retainedAt) && since <= retainedAt) return 'retained_visit';
-  if (Number.isFinite(since) && now - since >= THREE_HOURS_MS) return 'three_hours';
-  return '';
+  // A retention mark stands unless a verifiable later arrival superseded it.
+  // An unknown arrival time never voids it.
+  if (Number.isFinite(retainedAt) && !(Number.isFinite(since) && since > retainedAt)) return 'retained_visit';
+  // Attendance that cannot be placed on the timeline — unparseable, or ahead of
+  // the clock beyond skew — is never grounds for cancellation.
+  if (!Number.isFinite(since)) return hasAttendanceMark(reg) ? 'unknown_arrival' : '';
+  if (since > now + CLOCK_SKEW_MS) return 'unknown_arrival';
+  return now - since >= THREE_HOURS_MS ? 'three_hours' : '';
 }
 
-module.exports = { THREE_HOURS_MS, timestampMs, isFreeRegistration, eventEndMs, eventHasFinished, attendanceMs, retentionReason };
+module.exports = { THREE_HOURS_MS, timestampMs, isFreeRegistration, eventEndMs, eventHasFinished, hasAttendanceMark, attendanceMs, retentionReason };

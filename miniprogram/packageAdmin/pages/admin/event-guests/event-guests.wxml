@@ -50,6 +50,9 @@
     <view class="closed-reports-btn" bindtap="downloadReport" data-kind="promoters">
       <text class="closed-reports-btn-text">Promoters Report</text>
     </view>
+    <view class="closed-reports-btn" bindtap="openActivityReport">
+      <text class="closed-reports-btn-text">Activity History Report (Report 3)</text>
+    </view>
   </view>
 
   <block wx:if="{{!isClosed}}">

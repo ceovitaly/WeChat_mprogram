@@ -5,6 +5,8 @@ const crypto = require('crypto');
 const { parseToken } = require('./checkinTokens');
 const { switchFreeRegistration } = require('./switchFreeRegistration');
 const { eventHasFinished } = require('./freeRegistrationPolicy');
+const geofence = require('./geofence');
+const guestGeofence = require('./guestGeofence');
 
 // ─── Door check-in tokens ───────────────────────────────────────────────────
 // Validator side of manageApplications' issueCheckinToken — see the design
@@ -308,6 +310,8 @@ exports.main = async (event, context) => {
     // arrival mark. The registration is matched by the caller's openid — a
     // phone that isn't the registered account's cannot confirm someone else's
     // spot.
+    if (action === 'getGuestGeofenceState') return guestGeofence.state(db, openid, event.eventId);
+    if (action === 'reportGuestGeofence') return guestGeofence.report(db, openid, event.eventId, event.location);
     if (action === 'inspectCheckinToken') {
       const parsed = parseCheckinToken(event.token);
       if (parsed.error) return { success: true, invalid: true, reason: parsed.error };
@@ -341,6 +345,7 @@ exports.main = async (event, context) => {
       }
       const reg = regRes.data[0];
       // Repeat scan (or the row is already marked by a counter tap): reply
+      if (reg.freeEntryRevokedAt) return { success: false, code: 'FREE_ENTRY_REVOKED', message: 'Free entry has expired after leaving the venue' };
       // with an explicit "already" flag so the guest gets told instead of a
       // replayed success. Marks stay idempotent — the first scan/mark keeps
       // its original arrival and scan timestamps.
@@ -352,12 +357,24 @@ exports.main = async (event, context) => {
         patch.checkedInAt = db.serverDate();
       }
       if (Object.keys(patch).length > 0) {
+        const entryId = crypto.randomBytes(16).toString('hex');
         await db.runTransaction(async tx => {
           const current = (await tx.collection('registrations').doc(reg._id).get()).data;
           if (!current || current._openid !== openid || current.eventId !== parsed.eventId) throw new Error('Registration changed');
           if (current.scannedAt) return;
           const ev = (await tx.collection('events').doc(parsed.eventId).get()).data;
+          if (!ev || ev.deleting || eventHasFinished(ev, Date.now())) throw new Error('Event unavailable');
           const venue = ev && ev.venueId ? (await tx.collection('venues').doc(ev.venueId).get()).data : null;
+          if (ev.venueId && !venue) throw new Error('Venue unavailable');
+          if (current.freeEntryRevokedAt) throw new Error('Free entry revoked');
+          const position = geofence.verify(venue, event.location);
+          if (!position.ok) {
+            const err = new Error(position.code === 'GEOFENCE_OUTSIDE'
+              ? 'You are outside the venue area. Please move closer to the venue and try again.'
+              : 'Unable to confirm location. Please try again.');
+            err.geofenceCode = position.code;
+            throw err;
+          }
           const session = venue && venue.counterSession;
           const effectivePatch = { scannedAt: db.serverDate() };
           if (!current.arrivedAt) {
@@ -365,10 +382,12 @@ exports.main = async (event, context) => {
             effectivePatch.checkedInAt = db.serverDate();
           }
           await tx.collection('registrations').doc(reg._id).update({ data: effectivePatch });
-          const entryId = crypto.createHash('sha256').update('guest-scan:' + reg._id + ':'
-            + String(current.updatedAt && current.updatedAt.$date || current.updatedAt || current.createdAt || '')).digest('hex');
+          if ((await tx.collection('counter_session_history').doc(entryId).get()).data) throw new Error('History collision');
           await tx.collection('counter_session_history').doc(entryId).set({ data: {
             type: current.arrivedAt ? 'QR_SCAN' : 'QR_CHECKIN', at: db.serverDate(), venueId: ev && ev.venueId || '',
+            operationId: entryId, registrationId: reg._id, guestId: current.guestId || '', reason: 'guest_qr',
+            before: { scannedAt: current.scannedAt || null, arrivedAt: current.arrivedAt || null },
+            after: { scanned: true, arrived: true },
             venueName: ev && ev.venueName || '', eventId: parsed.eventId,
             eventTitle: ev && ev.title || current.eventTitle || '', eventDate: ev && ev.date || '',
             actorId: crypto.createHash('sha256').update(openid).digest('hex'),
@@ -381,7 +400,7 @@ exports.main = async (event, context) => {
       }
       // Registration changes handle the current entry; scanning never rechecks history.
       const supersededEvents = [];
-      return { success: true, already, guestName: reg.guestName || '', supersededEvents };
+      return { success: true, already, eventId: parsed.eventId, guestName: reg.guestName || '', supersededEvents };
     }
 
     // Action: event feed. A direct client query is hard-capped at 20 docs by
@@ -545,6 +564,6 @@ exports.main = async (event, context) => {
     return { success: false, message: 'Unknown action' };
   } catch (err) {
     console.error('[clientAuth] error:', err);
-    return { success: false, message: err.message };
+    return { success: false, ...(err.geofenceCode ? { code: err.geofenceCode } : {}), message: err.message };
   }
 };

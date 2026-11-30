@@ -45,6 +45,8 @@ Page({
     clubCode: '',
     venueName: '',
     currentVenueId: '',
+    geolocationVerification: false,
+    arrivalConfirmed: false,
     events: [],
     currentEvent: null,
     guests: [],
@@ -378,7 +380,10 @@ Page({
       if (res && res.success && res.venue) {
         const venue = res.venue
         this._venuePassword = code
-        this.setData({ step: 'event', venueName: venue.name, currentVenueId: venue._id, clubCode: '', events: res.events || [] })
+        this._arrivalLocation = null
+        this.setData({ step: 'event', venueName: venue.name, currentVenueId: venue._id,
+          geolocationVerification: venue.geolocationVerification === true, arrivalConfirmed: false,
+          clubCode: '', events: res.events || [] })
       } else if (isUnauthorized(res)) {
         handleAuthFailure()
       } else {
@@ -428,6 +433,20 @@ Page({
   },
 
   // ─── Step 2 ───────────────────────────────────────────────
+  confirmArrival() {
+    wx.showModal({ title: 'Confirm Arrival',
+      content: 'Allow one-time location access to confirm your arrival at this venue. No route is recorded.',
+      confirmText: 'Continue', success: ({ confirm }) => {
+        if (!confirm) return
+        wx.getLocation({ type: 'gcj02', isHighAccuracy: true,
+          success: fix => {
+            this._arrivalLocation = { latitude: fix.latitude, longitude: fix.longitude,
+              accuracy: fix.accuracy, sampledAt: Date.now(), coordinateSystem: 'gcj02' }
+            this.setData({ arrivalConfirmed: true })
+          },
+          fail: () => wx.showToast({ title: 'Location unavailable. Retry arrival.', icon: 'none' }) })
+      } })
+  },
 
   async _fetchEvents() {
     this.setData({ isLoading: true })
@@ -459,9 +478,13 @@ Page({
     if (this._selectingEvent) return
     const { event } = e.currentTarget.dataset
     if (!this._venuePassword) { this.resetCounterWorkspace(); return }
+    if (this.data.geolocationVerification && !this.data.arrivalConfirmed) {
+      wx.showToast({ title: 'Confirm arrival first', icon: 'none' }); return
+    }
     this._selectingEvent = true
     const res = await callFunction(CLOUD_FUNCTIONS.MANAGE_APPLICATIONS, {
-      action: 'beginCounterSession', password: this._venuePassword, eventId: event._id
+      action: 'beginCounterSession', password: this._venuePassword, eventId: event._id,
+      location: this.data.geolocationVerification ? this._arrivalLocation : undefined
     }).catch(() => null)
     this._selectingEvent = false
     if (!res || !res.success) {

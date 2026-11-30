@@ -32,6 +32,7 @@ async function checkIn(db, caller, token, registrationId, arrivedAt) {
   if (!token || typeof token.venueId !== 'string' || typeof token.sessionId !== 'string') {
     return { success: false, code: 'COUNTER_SESSION_INVALID', message: 'Session expired' };
   }
+  const auditId = crypto.randomBytes(16).toString('hex');
   try {
     return await db.runTransaction(async tx => {
       const staff = (await tx.collection('staff').doc(caller._id).get()).data;
@@ -52,10 +53,13 @@ async function checkIn(db, caller, token, registrationId, arrivedAt) {
         arrivedAt: reg.arrivedAt || arrivedAt, checkedInAt: reg.checkedInAt || db.serverDate()
       } });
       if (!reg.arrivedAt) {
-        const auditId = crypto.createHash('sha256').update('manual:' + registrationId + ':' + session.idHash
-          + ':' + String(reg.updatedAt && reg.updatedAt.$date || reg.updatedAt || reg.createdAt || '')).digest('hex');
+        if ((await tx.collection('counter_session_history').doc(auditId).get()).data) throw new Error('History collision');
         await tx.collection('counter_session_history').doc(auditId).set({ data: {
           type: reg.scannedAt ? 'MANUAL_CHECKIN' : 'MANUAL_CHECKIN_NO_SCAN', at: db.serverDate(),
+          operationId: auditId, registrationId, guestId: reg.guestId || '',
+          reason: 'staff_manual_admission',
+          before: { arrivedAt: reg.arrivedAt || null, checkedInAt: reg.checkedInAt || null },
+          after: { arrivedAt: arrivedAt || '', checkedIn: true },
           venueId: venue._id, venueName: venue.name || '', eventId: reg.eventId,
           eventTitle: ev.title || reg.eventTitle || '', eventDate: ev.date || '',
           actorId: caller._id, actorName: caller.name || '', actorRole: 'counter',

@@ -2,6 +2,7 @@ const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 const counterSession = require('./counterSession');
+const crypto = require('crypto');
 
 async function getCallerStaff(db) {
   const wxContext = cloud.getWXContext();
@@ -29,11 +30,31 @@ exports.main = async (event) => {
       return counterSession.checkIn(db, caller, event.counterSession, registrationId, arrivedAt);
     }
 
-    await db.collection('registrations').doc(registrationId).update({
-      data: {
-        arrivedAt: reg.arrivedAt || arrivedAt,
-        checkedInAt: reg.checkedInAt || db.serverDate()
-      }
+    if (caller.role !== 'admin') return { success: false, message: 'Forbidden' };
+    const auditId = crypto.randomBytes(16).toString('hex');
+    await db.runTransaction(async tx => {
+      const current = (await tx.collection('registrations').doc(registrationId).get()).data;
+      if (!current || current.eventId !== reg.eventId) throw new Error('Registration changed');
+      if (current.arrivedAt) return;
+      const ev = (await tx.collection('events').doc(current.eventId).get()).data;
+      if (!ev || ev.deleting) throw new Error('Event unavailable');
+      const staff = (await tx.collection('staff').doc(caller._id).get()).data;
+      if (!staff || staff.role !== 'admin' || staff.lastOpenid !== caller.lastOpenid) throw new Error('Unauthorized');
+      if ((await tx.collection('counter_session_history').doc(auditId).get()).data) throw new Error('History collision');
+      await tx.collection('registrations').doc(registrationId).update({ data: {
+        arrivedAt: arrivedAt || '', checkedInAt: db.serverDate()
+      } });
+      await tx.collection('counter_session_history').doc(auditId).set({ data: {
+        operationId: auditId, type: 'MANUAL_CHECKIN', at: db.serverDate(),
+        eventId: current.eventId, eventTitle: ev.title || current.eventTitle || '',
+        venueId: ev.venueId || '', venueName: ev.venueName || '',
+        registrationId, guestId: current.guestId || '', actorId: staff._id,
+        actorName: staff.name || '', actorRole: 'admin', result: 'success', reason: 'admin_manual_checkin',
+        before: { arrivedAt: current.arrivedAt || null, checkedInAt: current.checkedInAt || null },
+        after: { arrivedAt: arrivedAt || '', checkedIn: true }, targetId: registrationId,
+        targetName: String(current.guestName || '').slice(0, 160)
+      } });
+      if (ev.isClosed) await tx.collection('events').doc(current.eventId).update({ data: { activityArchived: false } });
     });
 
     // Mark this registration only. Switching events is handled at booking,

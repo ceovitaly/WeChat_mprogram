@@ -16,7 +16,16 @@ Page({
     // Gallery photos of this venue: [{ fileID, url }] — fileID is stored on
     // the venue doc, url is the temp https link for display.
     gallery: [],
-    counterSession: null
+    counterSession: null,
+    // ─── Check-in geofence ───────────────────────────────────────────
+    // OFF by default (every venue predating this feature stays ungated).
+    // Centre is the venue's own Location row above (GCJ-02, from the map
+    // picker or manual entry) — there is deliberately no second centre to
+    // drift out of sync. The radius is the only value edited here; the
+    // server (manageApplications/geofence.js sanitizeConfig) owns the
+    // limits (20–2000 m, default 150) and normalises the stored object.
+    geofenceEnabled: false,
+    geofenceRadius: '150'
   },
 
   onLoad(options) {
@@ -69,12 +78,18 @@ Page({
         return
       }
       const v = res.data[0]
+      const gf = v.geofence || {}
       this.setData({
         name: v.name || '',
         password: v.password || '',
         address: v.address || '',
         latitude: v.latitude || (v.coordinates && v.coordinates.lat) || 0,
-        longitude: v.longitude || (v.coordinates && v.coordinates.lng) || 0
+        longitude: v.longitude || (v.coordinates && v.coordinates.lng) || 0,
+        // Missing/legacy doc → OFF, radius default 150. A non-numeric stored
+        // radius also falls back to the default rather than showing "NaN".
+        geofenceEnabled: gf.enabled === true,
+        geofenceRadius: String(
+          typeof gf.radiusMeters === 'number' && isFinite(gf.radiusMeters) ? gf.radiusMeters : 150)
       })
       this._loadGalleryUrls(Array.isArray(v.galleryImages) ? v.galleryImages : [])
     } catch (err) {
@@ -177,6 +192,39 @@ Page({
 
   onNameInput(e) { this.setData({ name: e.detail.value }) },
   onPasswordInput(e) { this.setData({ password: e.detail.value.toUpperCase() }) },
+  onLatitudeInput(e) { this.setData({ latitude: e.detail.value }) },
+  onLongitudeInput(e) { this.setData({ longitude: e.detail.value }) },
+
+  // ─── Check-in geofence ────────────────────────────────────────────
+  toggleGeofence(e) {
+    const enabled = !!e.detail.value
+    if (enabled && (!this.data.latitude || !this.data.longitude)) {
+      // The fence is centred on the venue location — refuse to switch on
+      // without one instead of saving a config the server would reject.
+      wx.showToast({ title: 'Set the venue location first', icon: 'none' })
+      this.setData({ geofenceEnabled: false })
+      return
+    }
+    this.setData({ geofenceEnabled: enabled })
+  },
+
+  onGeofenceRadiusInput(e) { this.setData({ geofenceRadius: e.detail.value }) },
+
+  // Payload for saveVenue; validated again server-side. Returns null (and
+  // toasts) when the form is not saveable.
+  _geofencePayload() {
+    if (!this.data.geofenceEnabled) return { enabled: false, radiusMeters: this.data.geofenceRadius }
+    if (!this.data.latitude || !this.data.longitude) {
+      wx.showToast({ title: 'Set the venue location first', icon: 'none' })
+      return null
+    }
+    const radius = Number(this.data.geofenceRadius)
+    if (!(radius >= 20 && radius <= 2000)) {
+      wx.showToast({ title: 'Radius must be 20–2000 m', icon: 'none' })
+      return null
+    }
+    return { enabled: true, radiusMeters: radius }
+  },
 
   chooseLocation() {
     wx.chooseLocation({
@@ -214,6 +262,9 @@ Page({
       return
     }
 
+    const geofence = this._geofencePayload()
+    if (!geofence) return
+
     this.setData({ isProcessing: true })
     wx.showLoading({ title: 'Saving...', mask: true })
 
@@ -225,7 +276,11 @@ Page({
         password: password.trim(),
         address: this.data.address || '',
         latitude: this.data.latitude || 0,
-        longitude: this.data.longitude || 0
+        longitude: this.data.longitude || 0,
+        // New in this task: the server stores `venues.geofence` after
+        // geofence.sanitizeConfig(). A server that predates the field simply
+        // ignores it (no behaviour change for it).
+        geofence
       })
 
       if (!res || !res.success) {
