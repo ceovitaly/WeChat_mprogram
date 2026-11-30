@@ -49,6 +49,54 @@ async function drainEventRegistrations(eventId) {
   return { removed, settled: emptyRounds >= DELETE_EMPTY_ROUNDS };
 }
 
+// ─── Registration financial guard ──────────────────────────────────────────
+// Shared by every bulk registration removal below (event deletion, orphan
+// cleanup, dedupe). Mirrors the guest app's freeRegistrationPolicy: a row that
+// carries any order/transaction/payment reference is evidence of a purchase and
+// is never removed automatically — a missing `paid` flag alone is not proof of
+// a free ticket. Pure function over the projected fields; no I/O.
+const REG_FINANCIAL_FIELDS = ['paid', 'refunded', 'paidAmountFen', 'amountFen', 'orderId',
+  'transactionId', 'outTradeNo', 'paymentStatus', 'paymentId', 'purchaseId',
+  'ticketKind', 'ticketType', 'status'];
+const FINANCIAL_STATES = ['paid', 'settled', 'refunded', 'partially_refunded'];
+function isFinancialRegistration(row) {
+  if (!row) return false;
+  const state = String(row.paymentStatus || '').toLowerCase();
+  const status = String(row.status || '').toLowerCase();
+  return row.paid === true || row.refunded === true ||
+    Number(row.paidAmountFen) > 0 || Number(row.amountFen) > 0 ||
+    !!row.orderId || !!row.transactionId || !!row.outTradeNo || !!row.paymentId || !!row.purchaseId ||
+    FINANCIAL_STATES.includes(state) || FINANCIAL_STATES.includes(status) ||
+    String(row.ticketKind || '').toLowerCase() === 'paid' ||
+    String(row.ticketType || '').toLowerCase() === 'paid';
+}
+const regFinancialProjection = () => {
+  const projection = {};
+  REG_FINANCIAL_FIELDS.forEach(key => { projection[key] = true; });
+  return projection;
+};
+
+// Deterministic full-collection scan used by the one-shot hygiene actions:
+// ordered by _id so page boundaries are stable, and never silently capped —
+// the old `.limit(1000)` reads treated everything past the first page as
+// absent (see cleanupOrphanRegistrations).
+const SCAN_BATCH = 1000;
+const SCAN_MAX = 1000000;
+async function scanCollection(db, name, projection, onRow) {
+  let total = 0;
+  for (let offset = 0; offset < SCAN_MAX; offset += SCAN_BATCH) {
+    const res = await db.collection(name).field(projection)
+      .orderBy('_id', 'asc').skip(offset).limit(SCAN_BATCH).get();
+    if (!res || !Array.isArray(res.data)) throw new Error('Incomplete ' + name + ' scan');
+    const rows = res.data;
+    rows.forEach(onRow);
+    total += rows.length;
+    if (rows.length < SCAN_BATCH) break;
+    if (offset + SCAN_BATCH >= SCAN_MAX) throw new Error('Incomplete ' + name + ' scan');
+  }
+  return total;
+}
+
 
 async function getCallerStaff(db) {
   const wxContext = cloud.getWXContext();
@@ -447,64 +495,11 @@ async function buildEventReports(db, eventDoc) {
   }
 }
 
-// 7-day retention (the reports design): a closed event's registrations live
-// for a week — corrections, late look-ups — then the frozen reports fully
-// replace the raw rows and they are deleted. The event doc stays as a small
-// stub so Past Events and report downloads keep working. Runs from the timer
-// trigger (keep-warm sweep); capped at a few events per run so the sweep
-// converges without ever doing a giant burst.
-const ARCHIVE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
-
+// Until a verified activity archive exists, retain all closed-event rows.
+// The former timer deleted registrations after seven days even when removal
+// failed midway and marked the event archived regardless. Fail closed instead.
 async function archiveClosedEvents(db) {
-  try {
-    const _ = db.command;
-    const cutoff = new Date(Date.now() - ARCHIVE_AFTER_MS);
-    const res = await db.collection('events')
-      .where({
-        isClosed: true,
-        archived: _.neq(true),
-        closedAt: _.or([_.lt(cutoff), _.exists(false)])
-      })
-      .limit(3)
-      .get();
-    const due = res.data || [];
-    let archivedCount = 0;
-    for (const ev of due) {
-      try {
-        // Reports MUST exist before the rows die — rebuild if the close-time
-        // build failed; if that still fails, skip and retry next sweep.
-        if (!ev.hasReports) {
-          const rep = await buildEventReports(db, ev);
-          if (!rep || !rep.ok) continue;
-        }
-        // Delete the event's registrations, first-1000-at-a-time (removing
-        // shifts offsets, so a skip cursor would drift).
-        for (let pass = 0; pass < 50; pass++) {
-          const regs = await db.collection('registrations')
-            .where({ eventId: ev._id })
-            .field({ _id: true })
-            .limit(1000)
-            .get();
-          const rows = regs.data || [];
-          if (rows.length === 0) break;
-          await Promise.all(rows.map(r => db.collection('registrations').doc(r._id).remove().catch(() => {})));
-        }
-        await db.collection('events').doc(ev._id).update({
-          data: {
-            archived: true,
-            archivedAt: db.serverDate(),
-            description: '',
-            guestCount: 0,
-            updatedAt: db.serverDate()
-          }
-        });
-        archivedCount++;
-      } catch (e) { /* next sweep retries this event */ }
-    }
-    return { success: true, archived: archivedCount, candidates: due.length };
-  } catch (e) {
-    return { success: false, message: e.message };
-  }
+  return { success: true, archived: 0, candidates: 0, deferred: 'ARCHIVE_NOT_VERIFIED' };
 }
 
 // Compatible event-deletion hotfix: no auth, environment or payment changes.
@@ -513,10 +508,9 @@ async function deleteEventSafely(db, targetId, context, caller) {
   const budgetMs = 40000;
   const batchSize = 100;
   const maxBatches = 50;
-  const financialFields = [
-    'paid', 'paidAmountFen', 'amountFen', 'orderId', 'transactionId',
-    'paymentStatus', 'status', 'ticketType', 'refunded'
-  ];
+  // Same guard as the bulk hygiene actions (isFinancialRegistration), plus
+  // every field it reads so the compare-and-delete selector below covers them.
+  const financialFields = REG_FINANCIAL_FIELDS.slice();
   const projection = { _id: true, eventId: true };
   financialFields.forEach(key => { projection[key] = true; });
   const operationId = require('crypto').randomBytes(12).toString('hex');
@@ -534,16 +528,7 @@ async function deleteEventSafely(db, targetId, context, caller) {
     }
   }
 
-  function financial(row) {
-    const state = String(row.paymentStatus || '').toLowerCase();
-    const status = String(row.status || '').toLowerCase();
-    return row.paid === true || row.refunded === true ||
-      Number(row.paidAmountFen) > 0 || Number(row.amountFen) > 0 ||
-      !!row.orderId || !!row.transactionId ||
-      ['paid', 'settled', 'refunded', 'partially_refunded'].includes(state) ||
-      ['paid', 'settled', 'refunded', 'partially_refunded'].includes(status) ||
-      String(row.ticketType || '').toLowerCase() === 'paid';
-  }
+  const financial = row => isFinancialRegistration(row);
 
   async function ensureNoOrders() {
     budget();
@@ -1051,6 +1036,9 @@ exports.main = async (event, context) => {
             .get()
         ]);
         const changed = changedRes.data || [];
+        // The 500-row cap is not a complete delta. Force clients to reload
+        // rather than advancing their cursor past unseen registrations.
+        if (changed.length === 500) return { success: false, code: 'DELTA_OVERFLOW' };
         const healedPhones = await healGuestPhones(db, changed);
         const data = changed.map(r => Object.assign({}, r, { phone: r.guestPhone || healedPhones[r._openid] || '' }));
         return {
@@ -1075,6 +1063,7 @@ exports.main = async (event, context) => {
         db.collection('registrations')
           .where({ eventId: event.eventId })
           .orderBy('promoterName', 'asc')
+          .orderBy('_id', 'asc')
           .skip(OFFSET)
           .limit(PAGE_LIMIT)
           .field(REG_FIELDS)
@@ -1672,30 +1661,61 @@ exports.main = async (event, context) => {
   // CLEANUP ORPHAN REGISTRATIONS — removes registrations whose eventId points
   // to a deleted event. Those rows are dead tickets in guests' My List: the
   // event page can't load, and they pollute counts. dryRun=true only reports.
+  //
+  // Safety rules (all three were missing before):
+  //  • The live-event set is read COMPLETELY. Closed/archived event stubs are
+  //    kept forever, so a single 1000-row page soon excludes real events — and
+  //    every registration of an event past that page was classified "orphan".
+  //  • Payment records are never bulk-deleted (isFinancialRegistration); they
+  //    are reported for manual reconciliation.
+  //  • Each candidate is re-verified against `events` right before removal
+  //    (batched `_id in [...]` query — an unreadable answer aborts the whole
+  //    run instead of guessing that the event is gone).
   if (action === 'cleanupOrphanRegistrations') {
+    // No financial-order verification or atomic history for this legacy
+    // bulk action. Never execute its destructive branch on production rows.
+    if (!event.dryRun) return { success: false, code: 'REVIEW_REQUIRED', message: 'Orphan cleanup is dry-run only until orders and audit can be verified' };
     try {
-      const evRes = await db.collection('events').field({ _id: true }).limit(1000).get();
-      const liveIds = new Set((evRes.data || []).map(e => e._id));
+      const liveIds = new Set();
+      const scannedEvents = await scanCollection(db, 'events', { _id: true }, e => liveIds.add(e._id));
       const orphans = [];
-      const BATCH = 1000;
-      for (let offset = 0; offset < 50000; offset += BATCH) {
-        const res = await db.collection('registrations')
-          .field({ _id: true, eventId: true, eventTitle: true })
-          .skip(offset)
-          .limit(BATCH)
-          .get();
-        const docs = res.data || [];
-        docs.forEach(r => { if (!liveIds.has(r.eventId)) orphans.push(r) });
-        if (docs.length < BATCH) break;
-      }
+      const scannedRegistrations = await scanCollection(db, 'registrations',
+        Object.assign({ _id: true, eventId: true, eventTitle: true, guestName: true }, regFinancialProjection()),
+        r => { if (!liveIds.has(r.eventId)) orphans.push(r); });
+      // Rows without an eventId can never resolve to any event, so they are
+      // orphans by construction; the financial guard still applies.
+      const removable = orphans.filter(r => !isFinancialRegistration(r));
+      const protectedCount = orphans.length - removable.length;
       if (event.dryRun) {
-        return { success: true, dryRun: true, orphanCount: orphans.length,
-          sample: orphans.slice(0, 10).map(r => ({ eventTitle: r.eventTitle || '—' })) };
+        return { success: true, dryRun: true, orphanCount: orphans.length, protectedCount,
+          scannedEvents, scannedRegistrations,
+          sample: removable.slice(0, 10).map(r => ({ eventTitle: r.eventTitle || '—', guestName: r.guestName || '' })) };
       }
-      for (const r of orphans) {
-        await db.collection('registrations').doc(r._id).remove();
+      // Fail-closed re-verification: chunk the candidate event ids, ask the
+      // events collection which ones exist NOW. A query failure throws and
+      // nothing is deleted.
+      const _ = db.command;
+      const stillLive = new Set();
+      const candidateEventIds = [...new Set(removable.map(r => r.eventId).filter(Boolean))];
+      for (let i = 0; i < candidateEventIds.length; i += 100) {
+        const chunk = candidateEventIds.slice(i, i + 100);
+        const res = await db.collection('events').where({ _id: _.in(chunk) }).field({ _id: true }).get();
+        if (!Array.isArray(res.data)) throw new Error('Could not verify orphan event ids. Nothing was deleted.');
+        res.data.forEach(e => stillLive.add(e._id));
       }
-      return { success: true, removed: orphans.length };
+      let removed = 0;
+      let failed = 0;
+      let skippedLive = 0;
+      for (const r of removable) {
+        if (stillLive.has(r.eventId)) { skippedLive++; continue; }
+        try {
+          const out = await db.collection('registrations').doc(r._id).remove();
+          if (out && out.stats && out.stats.removed === 1) removed++;
+          else failed++;
+        } catch (e) { failed++; }
+      }
+      return { success: failed === 0, removed, failed, skippedLive, protectedCount, orphanCount: orphans.length,
+        ...(failed ? { message: failed + ' orphan registration(s) could not be removed; re-run to retry.' } : {}) };
     } catch (e) {
       return { success: false, message: e.message };
     }
@@ -1703,26 +1723,41 @@ exports.main = async (event, context) => {
 
   // DEDUPE REGISTRATIONS — one registration per (event, guest). Rows written
   // before the deterministic-_id fix could double up on a double-tap/retry.
-  // Keeps the "best" row per key (arrivedAt, then scannedAt, then earliest
-  // createdAt) and removes the rest. dryRun reports.
+  // dryRun reports.
+  //
+  // Which row survives, and which groups are left alone:
+  //  • Rows WITHOUT an _openid are skipped entirely. Keying them on "?"
+  //    collapsed every anonymous row of an event (walk-ins, promoter-entered
+  //    guests) into ONE group and deleted all but the first.
+  //  • The canonical row is `eventId + '_' + openid` — the id payments and the
+  //    guest app both read/write (free→paid upgrade, QR scan, re-registration).
+  //    When it exists it survives, so the next write lands on it instead of
+  //    re-creating the duplicate. Otherwise the "best" row survives: not
+  //    cancelled, then arrivedAt/checkedInAt, then scannedAt, then earliest
+  //    createdAt (the previous rule).
+  //  • Groups touching money are reported, never auto-resolved: a paid row on
+  //    a legacy id, or two paid rows, needs a human (refund/merge decision).
+  //    The one safe case — canonical paid row plus non-financial legacy
+  //    duplicates — is cleaned, since that is exactly the free→paid upgrade
+  //    the deterministic id was introduced for.
+  //  • A group is skipped when the survivor lacks an arrival mark that a
+  //    duplicate carries: dedupe must never delete the only check-in record.
   if (action === 'dedupeRegistrations') {
+    if (!event.dryRun) return { success: false, code: 'REVIEW_REQUIRED', message: 'Dedupe is dry-run only until orders and audit can be verified' };
     try {
       const byKey = {};
-      const BATCH = 1000;
-      for (let offset = 0; offset < 50000; offset += BATCH) {
-        const res = await db.collection('registrations')
-          .field({ _id: true, _openid: true, eventId: true, eventTitle: true, guestName: true, arrivedAt: true, scannedAt: true, createdAt: true })
-          .skip(offset)
-          .limit(BATCH)
-          .get();
-        const docs = res.data || [];
-        docs.forEach(r => {
-          const key = r.eventId + '|' + (r._openid || '?');
+      let skippedWithoutIdentity = 0;
+      const scanned = await scanCollection(db, 'registrations',
+        Object.assign({ _id: true, _openid: true, eventId: true, eventTitle: true, guestName: true,
+          arrivedAt: true, scannedAt: true, checkedInAt: true, createdAt: true }, regFinancialProjection()),
+        r => {
+          if (!r._openid || !r.eventId) { skippedWithoutIdentity++; return; }
+          const key = r.eventId + '|' + r._openid;
           (byKey[key] = byKey[key] || []).push(r);
         });
-        if (docs.length < BATCH) break;
-      }
-      const rank = (r) => (r.arrivedAt ? 3 : 0) + (r.scannedAt ? 2 : 0);
+      const isCancelled = r => String(r.status || '').toLowerCase() === 'cancelled';
+      const hasArrival = r => !!(r.arrivedAt || r.checkedInAt || r.scannedAt);
+      const rank = (r) => (isCancelled(r) ? 0 : 4) + (r.arrivedAt || r.checkedInAt ? 3 : 0) + (r.scannedAt ? 2 : 0);
       const createdMs = (r) => {
         const v = r.createdAt;
         const raw = (typeof v === 'object' && v !== null && v.$date !== undefined) ? v.$date : v;
@@ -1730,22 +1765,48 @@ exports.main = async (event, context) => {
         return isNaN(t) ? Infinity : t;
       };
       const remove = [];
+      const affectedEventIds = new Set();
+      let collapsedGroups = 0;
+      let protectedGroups = 0;
+      let needsMerge = 0;
       Object.values(byKey).forEach(list => {
         if (list.length < 2) return;
-        const keep = list.slice().sort((a, b) => rank(b) - rank(a) || createdMs(a) - createdMs(b))[0];
-        list.forEach(r => { if (r._id !== keep._id) remove.push(r); });
+        const canonicalId = list[0].eventId + '_' + list[0]._openid;
+        const canonical = list.find(r => r._id === canonicalId);
+        let keep;
+        if (canonical) {
+          if (list.some(r => r._id !== canonicalId && isFinancialRegistration(r))) { protectedGroups++; return; }
+          keep = canonical;
+        } else {
+          if (list.some(isFinancialRegistration)) { protectedGroups++; return; }
+          keep = list.slice().sort((a, b) => rank(b) - rank(a) || createdMs(a) - createdMs(b))[0];
+        }
+        const others = list.filter(r => r._id !== keep._id);
+        // A cancelled survivor next to a live duplicate is a conflict, not a dup.
+        if (isCancelled(keep) && others.some(r => !isCancelled(r))) { needsMerge++; return; }
+        if (!hasArrival(keep) && others.some(hasArrival)) { needsMerge++; return; }
+        others.forEach(r => { remove.push(r); affectedEventIds.add(r.eventId); });
+        collapsedGroups++;
       });
       if (event.dryRun) {
-        return { success: true, dryRun: true, duplicateDocs: remove.length,
+        return { success: true, dryRun: true, duplicateDocs: remove.length, duplicateGroups: collapsedGroups,
+          protectedGroups, needsMerge, skippedWithoutIdentity, scanned,
           sample: remove.slice(0, 10).map(r => ({ eventTitle: r.eventTitle || '—', guestName: r.guestName || '' })) };
       }
+      let removed = 0;
+      let failed = 0;
       for (const r of remove) {
-        await db.collection('registrations').doc(r._id).remove();
+        try {
+          const out = await db.collection('registrations').doc(r._id).remove();
+          if (out && out.stats && out.stats.removed === 1) removed++;
+          else failed++;
+        } catch (e) { failed++; }
       }
       // Removed duplicates mean stored guest counters are now overstated —
       // recount every affected event once so the Events tab heals immediately.
-      const affectedIds = [...new Set(remove.map(r => r.eventId))];
-      for (const evId of affectedIds) {
+      // Runs even when some removals failed: the count must reflect what is
+      // actually gone, not what the run intended.
+      for (const evId of affectedEventIds) {
         try {
           const cnt = await db.collection('registrations').where({ eventId: evId }).count();
           await db.collection('events').doc(evId).update({
@@ -1753,7 +1814,8 @@ exports.main = async (event, context) => {
           }).catch(() => {});
         } catch (e) { /* lazy recount covers this elsewhere */ }
       }
-      return { success: true, removed: remove.length };
+      return { success: failed === 0, removed, failed, protectedGroups, needsMerge, skippedWithoutIdentity,
+        ...(failed ? { message: failed + ' duplicate(s) could not be removed; re-run to retry.' } : {}) };
     } catch (e) {
       return { success: false, message: e.message };
     }

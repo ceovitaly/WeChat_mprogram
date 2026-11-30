@@ -494,6 +494,7 @@ Page({
   // update path so a background refresh never flickers the list under staff's fingers.
   // Existing call sites pass no opts and keep their original visible-loading behaviour.
   async _fetchGuests(eventId, opts = {}) {
+    const requestId = this._guestFetchRequestId = (this._guestFetchRequestId || 0) + 1
     const silent = !!opts.silent
     if (!silent) this.setData({ isLoading: true })
 
@@ -510,6 +511,7 @@ Page({
           since: this._lastSyncMs
         })
         if (res && res.success && res.delta) {
+          if (requestId !== this._guestFetchRequestId) return
           if (silent && this.data.currentEvent && this.data.currentEvent._id !== eventId) return
           const removalVersion = Number(res.event && res.event.freeRegistrationRemovalVersion) || 0
           if (removalVersion !== (this._freeRegistrationRemovalVersion || 0)) {
@@ -550,6 +552,7 @@ Page({
         all = all.concat(res.data || [])
         if (!res.hasMore) break
       }
+      if (requestId !== this._guestFetchRequestId) return
       if (failed) {
         if (!silent) this.setData({ isLoading: false })
         if (isUnauthorized(res)) { handleAuthFailure(); return }

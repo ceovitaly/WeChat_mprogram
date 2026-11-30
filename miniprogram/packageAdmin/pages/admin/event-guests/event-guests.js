@@ -198,6 +198,7 @@ Page({
   // callFunction cap is never hit. Arrival numbers come from the server's
   // FULL arrival-time list, so numbering and the stats stay global.
   async _fetch(opts = {}) {
+    const requestId = this._fetchRequestId = (this._fetchRequestId || 0) + 1
     const silent = !!opts.silent
     const { eventId } = this.data
     if (!eventId) return
@@ -216,7 +217,7 @@ Page({
           since: this._lastSyncMs
         })
         if (res && res.success && res.delta) {
-          if (this.data.eventId !== eventId) return
+          if (this.data.eventId !== eventId || requestId !== this._fetchRequestId) return
           const removalVersion = Number(res.event && res.event.freeRegistrationRemovalVersion) || 0
           if (removalVersion !== (this._freeRegistrationRemovalVersion || 0)) {
             return await this._fetch({ silent: true })
@@ -234,23 +235,24 @@ Page({
 
     try {
       const PAGE = 1000
-      this._allRegs = []
+      let all = []
       let regRes = null
       let failed = false
       while (true) {
         regRes = await callFunction(CLOUD_FUNCTIONS.MANAGE_APPLICATIONS, {
           action: 'getRegistrations',
           eventId,
-          offset: this._allRegs.length,
+          offset: all.length,
           limit: PAGE
         })
         if (!regRes || !regRes.success) {
           failed = true
           break
         }
-        this._allRegs = this._allRegs.concat(regRes.data || [])
+        all = all.concat(regRes.data || [])
         if (!regRes.hasMore) break
       }
+      if (this.data.eventId !== eventId || requestId !== this._fetchRequestId) return
       if (!silent) this.setData({ loading: false })
       if (failed) {
         if (isUnauthorized(regRes)) { handleAuthFailure(); return }
@@ -258,6 +260,11 @@ Page({
         return
       }
       if (!regRes) return
+      this._allRegs = all
+      regRes.promoterNames = [...new Set(all.map(r => r.promoterName).filter(Boolean))].sort()
+      regRes.arrivedTimes = all.filter(r => r.arrivedAt).map(r => ({
+        arrivedAt: r.arrivedAt, checkedInAt: r.checkedInAt || null
+      }))
       // Full refresh: reset both cursors — the delta channel continues from
       // the server's notion of "now".
       this._lastSyncMs = regRes.serverNow || Date.now()
