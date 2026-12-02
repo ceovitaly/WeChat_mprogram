@@ -88,7 +88,7 @@
   },
   "style": "v2",
   "permission": {
-    "scope.userLocation": { "desc": "Used to confirm Counter arrival before starting a venue work session" }
+    "scope.userLocation": { "desc": "Verify arrival at the venue" }
   },
   "requiredPrivateInfos": ["getLocation", "chooseLocation"],
   "darkmode": true,
