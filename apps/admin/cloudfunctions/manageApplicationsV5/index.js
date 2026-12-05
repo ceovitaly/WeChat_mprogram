@@ -926,12 +926,18 @@ exports.main = async (event, context) => {
       // Escape regex metacharacters — user input must never become a pattern.
       const esc = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const conds = [];
+      // Phone search: digits only, last 11 (CN mobile), so "+86 138…" and
+      // "138…" hit the same rows without regex cost.
+      const digits = search.replace(/\D/g, '').slice(-11);
       if (event.promoterId !== undefined && event.promoterId !== null) {
         conds.push({ promoterId: event.promoterId });
       }
-      if (esc) {
+      if (digits && digits === search.replace(/\D/g, '')) {
+        conds.push(_.or([{ phone: db.RegExp({ regexp: digits, options: '' }) },
+          { guestPhone: db.RegExp({ regexp: digits, options: '' }) }]));
+      } else if (esc) {
         const re = db.RegExp({ regexp: esc, options: 'i' });
-        conds.push(_.or([{ nickName: re }, { phone: re }]));
+        conds.push(_.or([{ nickName: re }, { phone: re }, { guestName: re }]));
       }
       const where = conds.length === 0 ? {} : (conds.length === 1 ? conds[0] : _.and(conds));
       const [pageRes, countRes] = await Promise.all([
