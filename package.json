@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build:contracts": "tsc -p packages/contracts/tsconfig.json",
-    "build:core": "tsc -p packages/core/tsconfig.json",
+    "build:core": "tsc -p packages/core/tsconfig.json && node tools/sync-core.mjs",
     "test:contracts": "node --test tests/registration-contract.test.mjs",
     "test:core": "node --test tests/core.test.mjs tests/collection-scan.test.mjs"
   },

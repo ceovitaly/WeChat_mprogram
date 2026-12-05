@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { scanCollection } = require('../apps/admin/cloudfunctions/manageApplications/collectionScan.js');
+const { scanCollection } = require('../apps/admin/cloudfunctions/manageApplicationsV5/collectionScan.js');
 
 function fakeDb(source) {
   const calls = [];

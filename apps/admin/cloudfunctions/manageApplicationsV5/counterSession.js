@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const geofence = require('./geofence');
 const assignment = require('./assignment');
+const { eventEndMs, eventHasEnded } = require('./core/eventTime');
 
 const enforcement = () => process.env.COUNTER_SESSION_ENFORCEMENT === 'ENFORCED';
 const now = () => Date.now();
@@ -15,18 +16,8 @@ async function optionalDoc(ref) {
   }
 }
 
-// Shanghai calendar date is converted to UTC explicitly; cloud runtime timezone is irrelevant.
-function eventEndMs(ev) {
-  const [h, m] = ev.endTime.split(':').map(Number);
-  return Date.parse(ev.date + 'T00:00:00+08:00') + (h * 60 + m) * 60000 + (h < 12 ? 86400000 : 0);
-}
-function ended(ev, time = now()) {
-  if (!ev || ev.isClosed || ev.deleting || ev.status === 'cancelled') return true;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(ev.date || '') || !/^\d{2}:\d{2}$/.test(ev.endTime || '')) return true;
-  const [h, m] = ev.endTime.split(':').map(Number);
-  if (h > 23 || m > 59) return true;
-  return time >= eventEndMs(ev);
-}
+// Single event clock lives in the packaged Shared Core.
+const ended = (ev, time = now()) => eventHasEnded(ev, time);
 
 function auditData(db, type, venue, caller, extra = {}) {
   // Fixed fields only: no passwords, tokens, client-supplied explanations or PII.

@@ -6,6 +6,7 @@ const activityHistory = require('./activityHistory');
 const activityArchive = require('./activityArchive');
 const geofence = require('./geofence');
 const { scanCollection } = require('./collectionScan');
+const { eventRange, eventHasEnded } = require('./core/eventTime');
 const assignment = require('./assignment');
 const { createToken: createCheckinToken } = require('./checkinTokens');
 
@@ -743,11 +744,11 @@ exports.main = async (event, context) => {
       const found = await db.collection('events').where({ counterStaffId: caller._id, status: 'active' }).limit(20).get();
       if (!found || !Array.isArray(found.data) || found.data.length >= 20)
         return { success: false, code: 'EVENT_ASSIGNMENT_UNAVAILABLE', message: 'Cannot verify assigned events' };
-      const active = found.data.filter(ev => !counterSession.ended(ev));
+      const active = found.data.filter(ev => !eventHasEnded(ev));
       const now = Date.now();
-      const current = active.filter(ev => { const slot = assignment.bounds(ev); return slot.start <= now && now < slot.end; });
+      const current = active.filter(ev => { const slot = eventRange(ev); return slot && slot.start <= now && now < slot.end; });
       if (current.length > 1) return { success: false, code: 'EVENT_ASSIGNMENT_UNAVAILABLE', message: 'Overlapping assigned events' };
-      const ev = current[0] || active.sort((a, b) => assignment.bounds(a).start - assignment.bounds(b).start)[0];
+      const ev = current[0] || active.sort((a, b) => eventRange(a).start - eventRange(b).start)[0];
       if (!ev) return { success: false, code: 'EVENT_ASSIGNMENT_UNAVAILABLE', message: 'Ask your administrator to assign an active event' };
       const venue = (await db.collection('venues').doc(ev.venueId).get()).data;
       if (!venue) return { success: false, code: 'EVENT_ASSIGNMENT_UNAVAILABLE', message: 'Assigned venue unavailable' };
@@ -813,7 +814,7 @@ exports.main = async (event, context) => {
     const sessionEvent = current && current.eventId &&
       await db.collection('events').doc(current.eventId).get().catch(() => null);
     if (action === 'getCounterSession') return { success: true, session: current &&
-      current.version === (venue.passwordVersion || 0) && sessionEvent && !counterSession.ended(sessionEvent.data)
+      current.version === (venue.passwordVersion || 0) && sessionEvent && !eventHasEnded(sessionEvent.data)
       ? { staffName: current.staffName, startedAt: current.startedAt, lastActiveAt: current.lastActiveAt,
           eventTitle: current.eventTitle, eventId: current.eventId } : null };
     if (current) {
@@ -2162,7 +2163,7 @@ exports.main = async (event, context) => {
         const endedIds = [];
         for (const ev of openEvents) {
           if (!ev.date || !ev.endTime) continue;
-          if (counterSession.ended(ev, nowMs)) endedIds.push(ev._id);
+          if (eventHasEnded(ev, nowMs)) endedIds.push(ev._id);
         }
         if (endedIds.length > 0) {
           // Auto-closed events get the same treatment as button-closed ones:
@@ -2174,7 +2175,7 @@ exports.main = async (event, context) => {
               const auditId = activityHistory.id();
               await db.runTransaction(async tx => {
                 const live = (await tx.collection('events').doc(ev._id).get()).data;
-                if (!live || live.isClosed || !counterSession.ended(live)) return;
+                if (!live || live.isClosed || !eventHasEnded(live)) return;
                 await tx.collection('events').doc(ev._id).update({ data: {
                   isClosed: true, closedBy: 'Auto', hasReports: !!(rep && rep.ok),
                   closedAt: db.serverDate(), updatedAt: db.serverDate()

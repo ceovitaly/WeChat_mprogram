@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { ended } = require('./counterSession');
+const { eventHasEnded: ended } = require('./core/eventTime');
 const HISTORY = 'counter_session_history';
 const EVENTS = 'events';
 const id = () => crypto.randomBytes(16).toString('hex');
