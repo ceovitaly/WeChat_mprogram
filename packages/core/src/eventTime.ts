@@ -31,11 +31,13 @@ export function eventRange(ev: { date?: string; startTime?: string; endTime?: st
   const base = midnight(ev.date || '');
   const endMinutes = minuteOfDay(ev.endTime);
   if (base === null || endMinutes === null) return null;
-  const startMinutes = minuteOfDay(ev.startTime) ?? endMinutes;
-  const start = base + startMinutes * 60000;
+  const startMinutes = minuteOfDay(ev.startTime);
   let end = base + endMinutes * 60000;
   if (endMinutes < 12 * 60) end += DAY_MS; // after-midnight close
-  if (end <= start) end += DAY_MS;
+  // Without a usable startTime the shift is measured from midnight; the
+  // rollover guard only applies when both bounds are known.
+  const start = startMinutes === null ? base : base + startMinutes * 60000;
+  if (startMinutes !== null && end <= start) end += DAY_MS;
   return { start, end };
 }
 

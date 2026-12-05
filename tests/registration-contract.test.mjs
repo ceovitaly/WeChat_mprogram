@@ -1,7 +1,7 @@
-// Prepared for the TypeScript build output; do not run before build approval.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { classifyRegistration } from '../dist/contracts/registration.js';
+import { createRequire } from 'node:module';
+const { classifyRegistration } = createRequire(import.meta.url)('../dist/contracts/registration.js');
 
 test('legacy success:true policy refusal never issues a ticket', () => {
   for (const code of ['EVENT_DATE_UNAVAILABLE', 'EVENT_DATE_CHANGED', 'EVENT_OVER', 'FREE_SOLD_OUT']) {

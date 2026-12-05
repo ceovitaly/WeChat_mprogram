@@ -3,7 +3,7 @@
 // every V5 function package. Run: node tools/sync-core.mjs
 // Requires an owner-approved `npm install` first (typescript is dev-only).
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, cpSync, rmSync, existsSync } from 'node:fs';
+import { copyFileSync, mkdirSync, cpSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,6 +21,8 @@ for (const target of targets) {
   rmSync(target, { recursive: true, force: true });
   mkdirSync(target, { recursive: true });
   cpSync(dist, target, { recursive: true });
+  // Pin CommonJS for the deployed folder regardless of surrounding scope.
+  writeFileSync(join(target, 'package.json'), JSON.stringify({ type: 'commonjs' }, null, 2) + '\n');
   copyFileSync(join(root, 'packages', 'core', 'README.md'), join(target, 'README.md'));
 }
 console.log('Shared Core copied to ' + targets.length + ' V5 function packages');
