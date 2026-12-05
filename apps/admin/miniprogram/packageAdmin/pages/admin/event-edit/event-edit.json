@@ -1,0 +1,10 @@
+{
+  "usingComponents": {
+    "bottom-sheet": "/packageAdmin/components/bottom-sheet/index",
+    "nav-bar": "/components/nav-bar/index"
+  },
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "Event",
+  "navigationBarBackgroundColor": "#ffffff",
+  "navigationBarTextStyle": "black"
+}

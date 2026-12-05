@@ -1,0 +1,152 @@
+<!--pages/me/me.wxml-->
+<view class="page">
+
+  <app-tabs active-tab="profile" />
+
+  <view wx:if="{{loading}}" class="loading-wrap">
+    <loading-state label="Loading profile" />
+  </view>
+
+  <!-- Signed out -->
+  <block wx:elif="{{isAnonymous}}">
+    <view class="signed-out-wrap">
+      <view class="icon icon--user icon-empty"></view>
+      <text class="empty-title">You're signed out</text>
+      <text class="empty-sub">Sign in to see your profile and manage your events</text>
+      <view class="signin-btn" bindtap="goSignIn">
+        <text class="signin-btn-text">Sign In</text>
+      </view>
+    </view>
+  </block>
+
+  <!-- Profile -->
+  <block wx:elif="{{userInfo}}">
+
+    <scroll-view class="scroll" scroll-y>
+      <view class="content">
+
+        <view class="profile-progress {{profileComplete ? 'profile-progress--complete' : ''}}">
+          <view class="profile-progress-head">
+            <text class="profile-progress-title">{{profileComplete ? 'Profile complete' : 'Complete your profile'}}</text>
+            <text class="profile-progress-count">{{profileCompletedCount}} / {{profileTotal}}</text>
+          </view>
+          <view class="profile-progress-track">
+            <view class="profile-progress-fill" style="width:{{profileProgressPct}}%"></view>
+          </view>
+          <text class="profile-progress-sub">{{profileComplete ? 'All profile details are filled in' : 'Fill in the highlighted fields to complete your profile'}}</text>
+        </view>
+
+        <view class="info-list">
+          <view class="info-row info-row--tappable {{missingProfileFields.name ? 'info-row--missing' : ''}} pressable" hover-class="pressed-soft" hover-start-time="20" hover-stay-time="80" bindtap="openFieldEdit" data-field="nickName" data-title="Edit Name">
+            <text class="info-label">Name</text>
+            <view class="info-row-value-group">
+              <text class="info-value">{{userInfo.nickName || userInfo.name || 'Set name'}}</text>
+              <view class="icon icon--edit edit-pencil"></view>
+            </view>
+          </view>
+          <view class="info-row" wx:if="{{userInfo.promoCode}}">
+            <text class="info-label">Promoter</text>
+            <text class="info-value">{{userInfo.promoCode}}</text>
+          </view>
+
+          <view class="info-row info-row--tappable {{missingProfileFields.birthday ? 'info-row--missing' : ''}} pressable" hover-class="pressed-soft" hover-start-time="20" hover-stay-time="80">
+            <text class="info-label">Birthday</text>
+            <picker class="info-row-picker" mode="date" value="{{userInfo.birthday}}" end="{{today}}" bindchange="onBirthdayChange">
+              <view class="info-row-value-group">
+                <text class="info-value {{userInfo.birthday ? '' : 'info-value--empty'}}">{{userInfo.birthday || 'Add birthday'}}</text>
+                <view class="icon icon--edit edit-pencil"></view>
+              </view>
+            </picker>
+          </view>
+
+          <view class="info-row info-row--tappable {{missingProfileFields.gender ? 'info-row--missing' : ''}} pressable" hover-class="pressed-soft" hover-start-time="20" hover-stay-time="80">
+            <text class="info-label">Gender</text>
+            <picker class="info-row-picker" mode="selector" range="{{genders}}" bindchange="onGenderChange">
+              <view class="info-row-value-group">
+                <text class="info-value {{userInfo.gender ? '' : 'info-value--empty'}}">{{userInfo.gender || 'Add gender'}}</text>
+                <view class="icon icon--edit edit-pencil"></view>
+              </view>
+            </picker>
+          </view>
+
+          <view class="info-row info-row--tappable {{missingProfileFields.country ? 'info-row--missing' : ''}} pressable" hover-class="pressed-soft" hover-start-time="20" hover-stay-time="80" bindtap="openFieldEdit" data-field="country" data-title="Home Country">
+            <text class="info-label">Country</text>
+            <view class="info-row-value-group">
+              <text class="info-value {{userInfo.country ? '' : 'info-value--empty'}}">{{userInfo.country || 'Add country'}}</text>
+              <view class="icon icon--edit edit-pencil"></view>
+            </view>
+          </view>
+
+          <view class="info-row info-row--tappable {{missingProfileFields.music ? 'info-row--missing' : ''}} pressable" hover-class="pressed-soft" hover-start-time="20" hover-stay-time="80" bindtap="openMusicEdit">
+            <text class="info-label">Music i like</text>
+            <view class="info-row-value-group">
+              <text class="info-value {{musicText ? '' : 'info-value--empty'}}">{{musicText || 'Add music'}}</text>
+              <view class="icon icon--edit edit-pencil"></view>
+            </view>
+          </view>
+        </view>
+
+        <view class="safe-bottom"></view>
+      </view>
+    </scroll-view>
+
+    <view class="logout-bar">
+      <view class="logout-btn" bindtap="logout">
+        <text class="logout-text">Log Out</text>
+      </view>
+    </view>
+  </block>
+
+  <!-- Generic field edit sheet -->
+  <bottom-sheet show="{{showFieldEdit}}" bind:close="closeFieldEdit">
+    <view class="name-sheet">
+      <view class="name-sheet-handle"></view>
+      <text class="name-sheet-title">{{editingTitle}}</text>
+      <input
+        class="name-input"
+        value="{{editingValue}}"
+        bindinput="onFieldInput"
+        placeholder="{{editingTitle}}"
+        placeholder-class="name-input-ph"
+        maxlength="60"
+        confirm-type="done"
+        bindconfirm="saveFieldEdit"
+      />
+      <view class="name-save-btn" bindtap="saveFieldEdit">
+        <text class="name-save-text">Save</text>
+      </view>
+      <view class="name-cancel-btn pressable" hover-class="pressed-soft" hover-start-time="20" hover-stay-time="80" bindtap="closeFieldEdit">
+        <text class="name-cancel-text">Cancel</text>
+      </view>
+    </view>
+  </bottom-sheet>
+
+  <!-- Music multi-select sheet -->
+  <bottom-sheet show="{{showMusicEdit}}" bind:close="closeMusicEdit">
+    <view class="name-sheet">
+      <view class="name-sheet-handle"></view>
+      <text class="name-sheet-title">Favourite Music</text>
+      <view class="genre-grid">
+        <view
+          wx:for="{{musicGenres}}"
+          wx:key="*this"
+          class="genre-chip {{genreOn[item] ? 'genre-chip--on' : ''}}"
+          hover-class="pressed-soft"
+          hover-start-time="20"
+          hover-stay-time="80"
+          bindtap="toggleGenre"
+          data-genre="{{item}}"
+        >
+          <text class="genre-chip-txt">{{item}}</text>
+        </view>
+      </view>
+      <view class="name-save-btn" bindtap="saveMusicEdit">
+        <text class="name-save-text">Save</text>
+      </view>
+      <view class="name-cancel-btn pressable" hover-class="pressed-soft" hover-start-time="20" hover-stay-time="80" bindtap="closeMusicEdit">
+        <text class="name-cancel-text">Cancel</text>
+      </view>
+    </view>
+  </bottom-sheet>
+
+</view>

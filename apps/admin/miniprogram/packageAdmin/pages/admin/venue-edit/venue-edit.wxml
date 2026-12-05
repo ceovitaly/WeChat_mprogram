@@ -1,0 +1,142 @@
+<view class="page">
+
+<!-- Reached via navigateTo from Venues. navigationStyle is now custom, so
+     the system back button is gone — show-back restores it (the
+     component calls wx.navigateBack() itself). -->
+<nav-bar title="{{isEdit ? 'Edit Venue' : 'New Venue'}}" show-back>
+  <view slot="right" class="nav-action" bindtap="onSave">
+    <text class="nav-action-text {{isProcessing ? 'nav-action-text--dim' : ''}}">Save</text>
+  </view>
+</nav-bar>
+
+<scroll-view class="content-area" scroll-y show-scrollbar="{{false}}">
+
+<!-- Name & Password -->
+<view class="section">
+  <text class="section-title">Venue info</text>
+  <view class="card">
+    <view class="field-row">
+      <text class="field-label">Name</text>
+      <input
+        class="field-input"
+        placeholder="Venue name"
+        placeholder-class="field-placeholder"
+        value="{{name}}"
+        bindinput="onNameInput"
+        confirm-type="done"
+      />
+    </view>
+    <view class="field-row">
+      <text class="field-label">Password</text>
+      <input
+        class="field-input"
+        placeholder="Counter login code"
+        placeholder-class="field-placeholder"
+        value="{{password}}"
+        bindinput="onPasswordInput"
+        confirm-type="done"
+      />
+    </view>
+  </view>
+</view>
+
+<!-- Address -->
+<view wx:if="{{isEdit}}" class="section">
+  <text class="section-title">Counter Session</text>
+  <view class="card session-card">
+    <text>{{counterSession ? 'Occupied' : 'Available'}}</text>
+    <block wx:if="{{counterSession}}">
+      <text>{{counterSession.staffName}} · {{counterSession.eventTitle}}</text>
+      <text>Started: {{counterSession.startedLabel}} · {{counterSession.duration}}</text>
+      <text>Last activity: {{counterSession.activeLabel}}</text>
+      <view class="session-action" bindtap="forceCounterLogout">Force Logout</view>
+    </block>
+    <view class="session-refresh" bindtap="loadCounterSession">Refresh</view>
+  </view>
+</view>
+
+<!-- Address -->
+<view class="section">
+  <text class="section-title">Location</text>
+  <view class="card">
+    <view class="field-row" bindtap="chooseLocation">
+      <text class="field-label">Address</text>
+      <text class="field-picker {{address ? '' : 'field-placeholder'}}">{{address || 'Set on map'}}</text>
+    </view>
+    <view class="field-row">
+      <text class="field-label">Latitude (GCJ-02)</text>
+      <input class="field-input" type="digit" value="{{latitude}}" bindinput="onLatitudeInput" placeholder="Latitude" />
+    </view>
+    <view class="field-row">
+      <text class="field-label">Longitude (GCJ-02)</text>
+      <input class="field-input" type="digit" value="{{longitude}}" bindinput="onLongitudeInput" placeholder="Longitude" />
+    </view>
+    <view wx:if="{{latitude || longitude}}" class="field-row" bindtap="openInMaps">
+      <text class="field-label">Open in Maps</text>
+      <text class="field-picker">View ›</text>
+    </view>
+  </view>
+</view>
+
+<!-- Check-in geofence. OFF by default — switching it on makes every QR
+     check-in at this venue require a GCJ-02 fix inside `radius` metres of
+     the Location above (verified server-side). Guests confirmed outside are
+     refused; a guest whose location is unknown/imprecise is refused with a
+     distinct message. The centre is never edited here: it IS the venue
+     location, so there is one thing to keep correct. -->
+<view class="section">
+  <text class="section-title">Check-in geofence</text>
+  <view class="card">
+    <view class="field-row">
+      <text class="field-label">Require location</text>
+      <switch checked="{{geofenceEnabled}}" bindchange="toggleGeofence" color="#007AFF" />
+    </view>
+    <view wx:if="{{geofenceEnabled}}" class="field-row">
+      <text class="field-label">Radius</text>
+      <input
+        class="field-input geofence-radius"
+        type="number"
+        placeholder="150"
+        placeholder-class="field-placeholder"
+        value="{{geofenceRadius}}"
+        bindinput="onGeofenceRadiusInput"
+        confirm-type="done"
+      />
+      <text class="geofence-unit">m</text>
+    </view>
+    <view class="geofence-hint">
+      <text wx:if="{{geofenceEnabled}}" class="geofence-hint-text">Guests must be within {{geofenceRadius}} m of the venue location (GCJ-02 {{latitude}}, {{longitude}}) to check in by QR. A guest outside is refused; an unknown or imprecise location is reported separately. Guests consent to location sharing on their own phone.</text>
+      <text wx:else class="geofence-hint-text">Off — QR check-in works from anywhere. Turn on to verify guests are at the venue.</text>
+    </view>
+  </view>
+</view>
+
+<!-- Gallery — photos of the venue shown in the guest app's Gallery tab.
+     Managed here per-photo (uploaded immediately, deleted on tap); Save
+     below is only for the info fields above. -->
+<view wx:if="{{isEdit}}" class="section">
+  <text class="section-title">Gallery ({{gallery.length}})</text>
+  <view class="card gallery-card">
+    <view wx:for="{{gallery}}" wx:key="fileID" class="gallery-item">
+      <image class="gallery-img" src="{{item.url}}" mode="aspectFill" bindtap="previewGalleryPhoto" data-url="{{item.url}}" />
+      <view class="gallery-del" catchtap="removeGalleryPhoto" data-index="{{index}}">
+        <text class="gallery-del-icon">✕</text>
+      </view>
+    </view>
+    <view class="gallery-add" bindtap="addGalleryPhotos">
+      <text class="gallery-add-icon">＋</text>
+      <text class="gallery-add-text">Add photos</text>
+    </view>
+  </view>
+</view>
+
+<!-- Save -->
+<view class="section">
+  <view class="save-btn {{isProcessing ? 'save-btn--dim' : ''}}" bindtap="onSave">
+    <text class="save-btn-text">{{isProcessing ? 'Saving...' : 'Save Venue'}}</text>
+  </view>
+</view>
+
+<view class="safe-area-bottom" />
+</scroll-view>
+</view>

@@ -1,0 +1,12 @@
+@import "../../../../pages/admin/history/history.wxss";
+.history-card .history-name,.history-card .history-muted{display:block;margin-bottom:8rpx}
+.history-head{display:flex;align-items:center;justify-content:space-between;gap:16rpx}
+.history-head .history-heading{flex:1;min-width:0}
+.history-live{flex-shrink:0;color:#34c759;font-size:22rpx;white-space:nowrap}
+.history-live.warn{color:#ff9500}
+.history-live.off{color:var(--text-3)}
+.history-banner{background:var(--bg-card);border:1rpx dashed var(--border);border-radius:18rpx;padding:22rpx;margin:12rpx 0}
+.history-banner-title{display:block;font-size:27rpx;font-weight:600;margin-bottom:8rpx}
+.history-banner .history-muted{display:block;margin-bottom:6rpx}
+.history-export{background:var(--blue);color:#fff;border-radius:16rpx;padding:22rpx;text-align:center;font-size:28rpx;font-weight:600;margin:12rpx 0}
+.history-summary{display:block;color:var(--text-2);font-size:23rpx;margin:0 0 12rpx}

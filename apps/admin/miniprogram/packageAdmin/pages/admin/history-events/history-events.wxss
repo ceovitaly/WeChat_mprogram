@@ -1,0 +1,4 @@
+@import "../../../../pages/admin/history/history.wxss";
+.history-card .history-name,.history-card .history-muted{display:block;margin-bottom:10rpx}
+.history-frozen{border-style:dashed}
+.history-badge{display:inline-block;border-radius:8rpx;padding:4rpx 12rpx;margin-bottom:10rpx;font-size:22rpx;color:var(--text-2);border:1rpx solid var(--border)}

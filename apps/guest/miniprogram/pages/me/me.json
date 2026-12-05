@@ -1,0 +1,9 @@
+{
+  "usingComponents": {
+    "bottom-sheet": "/components/bottom-sheet/index",
+    "app-tabs": "/components/app-tabs/index",
+    "loading-state": "/components/loading-state/index"
+  },
+  "navigationStyle": "custom",
+  "disableScroll": true
+}

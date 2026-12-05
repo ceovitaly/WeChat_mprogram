@@ -1,0 +1,257 @@
+<!--pages/feed/feed.wxml-->
+<view class="page-container">
+
+<app-tabs
+  active-tab="{{showPaidEvents ? 'events' : 'feed'}}"
+  scrolled="{{scrolled}}"
+  bind:change="onAppTabChange"
+/>
+
+<!-- Search panel: expands DOWN from the nav-bar in place (not a separate
+     page). Always rendered (not wx:if-removed) so the height/opacity
+     transition below can actually animate instead of popping instantly;
+     `search-panel--collapsed` is the resting (0-height) state. NEEDS A
+     VISUAL CHECK in DevTools to confirm the max-height reveal feels
+     smooth — the max-height value below is a generous guess covering the
+     search-bar's rendered height plus its padding. -->
+<view class="search-panel {{showSearchPanel ? '' : 'search-panel--collapsed'}}">
+  <view class="search-panel-inner">
+    <view class="search-bar">
+      <view class="icon icon--search search-icon"></view>
+      <input
+        class="search-input"
+        placeholder="Search events..."
+        placeholder-class="search-placeholder"
+        confirm-type="search"
+        focus="{{showSearchPanel}}"
+        bindinput="onSearchInput"
+        bindconfirm="onSearch"
+        value="{{searchKeyword}}"
+      />
+      <view wx:if="{{searchKeyword}}" class="search-clear" bindtap="clearSearch">
+        <view class="icon icon--close search-clear-icon"></view>
+      </view>
+    </view>
+  </view>
+</view>
+
+<!-- Active filter pill — the calendar trigger button that used to set
+     selectedDate has been removed from view (see feed.js/toggleCalendar),
+     but selectedDate/selectedDateNum/selectedDateMonth/clearDateFilter and
+     this pill all stay fully intact per the project owner's plan to wire
+     up a new entry point later. Unreachable for now, harmless to leave
+     rendered here (wx:if guards it, same as before). -->
+  <view wx:if="{{selectedDate}}" class="filter-row">
+    <view class="filter-pill pressable" hover-class="pressed" hover-start-time="20" hover-stay-time="80" bindtap="clearDateFilter">
+      <view class="icon icon--calendar filter-pill-icon"></view>
+      <text class="filter-pill-txt">{{selectedDate}}</text>
+      <view class="icon icon--close filter-pill-remove"></view>
+    </view>
+  </view>
+
+<!-- Scrollable Feed. -->
+<scroll-view
+  class="feed-scroll"
+  scroll-y
+  enhanced
+  show-scrollbar="false"
+  bindscroll="onFeedScroll"
+  bindtouchstart="onFeedTouchStart"
+  bindscrolltolower="onReachBottom"
+  lower-threshold="200"
+  refresher-enabled
+  refresher-default-style="none"
+  refresher-background="transparent"
+  refresher-threshold="{{refresherThreshold}}"
+  refresher-triggered="{{refreshing}}"
+  bindrefresherrefresh="onPullDownRefresh"
+  bindrefresherpulling="onRefresherPulling"
+  bindrefresherrestore="onRefresherRestore"
+>
+  <!-- Custom refresher: the scroll-view now starts BELOW the fixed nav-bar
+       (the nav-bar is a sibling above it, not inside it), so the spinner
+       area sits under the nav-bar rather than at the physical top of the
+       screen. Still bottom-aligned/status-bar-tall per refresherThreshold
+       (feed.js) — NEEDS A VISUAL CHECK in DevTools to confirm the spinner
+       still looks right now that the nav-bar above it is much shorter than
+       the old header.
+
+       Pre-trigger pull feedback (Task 1, this round): bindrefresherpulling
+       fires continuously while the user drags down, before refresher-
+       triggered flips true. Implemented as a PLAIN (non-worklet) handler —
+       onRefresherPulling in feed.js — using ordinary setData, not
+       worklet:bindrefresherpulling. Confidence note: binding a worklet to
+       this specific attribute the same way worklet:onscroll was used
+       earlier this session could not be verified without live DevTools
+       (per the project owner's own caution about that prior, since-
+       reverted attempt), so the safe non-worklet path was chosen
+       deliberately here — a plain setData handler cannot crash the page,
+       at worst it's a bit less silky-smooth than a worklet would be.
+       dotStyles (feed.js) holds one inline transform/opacity string per
+       dot, staggered so they don't all appear in unison; once
+       refresher-triggered is true, refresh-dot-active's CSS keyframe
+       (feed.wxss) takes over automatically (CSS animations win over a
+       plain inline style while running) — no JS coordination needed for
+       that handoff itself, but onPullDownRefresh also resets dotStyles
+       back to baseline once refreshing begins, and onRefresherRestore
+       resets them if the user lets go before triggering, so the dots
+       don't get stuck mid-pull-progress. -->
+  <view slot="refresher" class="feed-refresher" style="height:{{refresherThreshold}}px">
+    <view class="refresh-dots">
+      <view class="refresh-dot {{refreshing ? 'refresh-dot-active' : ''}}" style="{{refreshing ? '' : dotStyles[0]}}"></view>
+      <view class="refresh-dot {{refreshing ? 'refresh-dot-active' : ''}}" style="{{refreshing ? '' : dotStyles[1]}}"></view>
+      <view class="refresh-dot {{refreshing ? 'refresh-dot-active' : ''}}" style="{{refreshing ? '' : dotStyles[2]}}"></view>
+    </view>
+  </view>
+
+  <view class="event-list-container {{showPaidEvents ? 'event-grid-container' : ''}}">
+
+    <loading-state wx:if="{{loading && events.length === 0}}" label="Loading events" />
+
+    <!-- Default full-width event feed -->
+    <block wx:if="{{!showPaidEvents && filteredEvents.length > 0}}">
+      <view
+        wx:for="{{filteredEvents}}"
+        wx:key="_id"
+        class="event-card {{pressedCardId === item._id ? 'event-card--pressed' : ''}}"
+        style="animation-delay: {{item.animDelay}}ms"
+        bindtap="goToDetail"
+        bindtouchstart="onCardTouchStart"
+        bindtouchend="onCardTouchEnd"
+        bindtouchcancel="onCardTouchEnd"
+        data-id="{{item._id}}"
+      >
+        <view class="card-header">
+          <text class="card-header-venue">{{item.venueName || 'Venue'}}</text>
+          <text class="card-header-date">{{item.chipDay}} {{item.chipMonth}}</text>
+        </view>
+        <view class="card-media-wrap" style="height:{{cardImgHeight}}rpx">
+          <image wx:if="{{item.promoImages[0]}}" src="{{item.promoImages[0]}}" mode="aspectFill" class="card-img" />
+          <view wx:else class="card-img-empty"></view>
+          <view wx:if="{{item.isNew}}" class="new-event-badge">NEW</view>
+          <view wx:if="{{item.promoImages.length > 1}}" class="img-count-badge">
+            <text class="img-count-txt">{{item.promoImages.length}}</text>
+            <view class="icon icon--camera img-count-icon"></view>
+          </view>
+          <view class="card-poster-scrim"></view>
+          <view class="card-poster-overlay">
+            <view class="card-info">
+              <text class="card-title">{{item.title}}</text>
+              <view class="card-title-divider"></view>
+            </view>
+            <view class="card-btn-wrap">
+              <button wx:if="{{!item.isRegistered}}" class="get-ticket-btn pressable" hover-class="pressed" hover-start-time="20" hover-stay-time="80" catchtap="goToTicketDirect" data-id="{{item._id}}">
+                <view class="icon icon--list btn-list-icon"></view>
+                <text>ADD ME ON GUESTS LIST</text>
+              </button>
+              <button wx:else class="get-ticket-btn wallet-btn pressable" hover-class="pressed" hover-start-time="20" hover-stay-time="80" catchtap="goToTickets">
+                <view class="icon icon--list btn-list-icon"></view>
+                <text>VIEW IN WALLET</text>
+              </button>
+            </view>
+          </view>
+        </view>
+      </view>
+    </block>
+
+    <!-- Paid events: compact two-column tiles -->
+    <block wx:if="{{showPaidEvents && paidEvents.length > 0}}">
+      <view
+        wx:for="{{paidEvents}}"
+        wx:key="_id"
+        class="event-tile {{pressedCardId === item._id ? 'event-tile--pressed' : ''}}"
+        style="animation-delay: {{item.animDelay}}ms"
+        bindtap="goToDetail"
+        bindtouchstart="onCardTouchStart"
+        bindtouchend="onCardTouchEnd"
+        bindtouchcancel="onCardTouchEnd"
+        data-id="{{item._id}}"
+      >
+        <view class="event-tile-media">
+          <image wx:if="{{item.promoImages[0]}}" src="{{item.promoImages[0]}}" mode="aspectFill" class="event-tile-img" />
+          <view wx:else class="event-tile-img event-tile-img--empty">
+            <view class="icon icon--calendar event-tile-placeholder-icon"></view>
+          </view>
+          <view wx:if="{{item.isNew}}" class="new-event-badge new-event-badge--tile">NEW</view>
+          <view class="event-tile-date">
+            <text class="event-tile-day">{{item.chipDay}}</text>
+            <text class="event-tile-month">{{item.chipMonth}}</text>
+          </view>
+          <view wx:if="{{item.promoImages.length > 1}}" class="event-tile-count">
+            <view class="icon icon--camera event-tile-count-icon"></view>
+            <text>{{item.promoImages.length}}</text>
+          </view>
+        </view>
+        <view class="event-tile-body">
+          <text class="event-tile-venue">{{item.venueName || 'Venue'}}</text>
+          <text class="event-tile-title">{{item.title}}</text>
+          <view class="event-tile-footer">
+            <text wx:if="{{!item.isRegistered}}" class="event-tile-time">{{item.startTime || 'View event'}}</text>
+            <button wx:if="{{!item.isRegistered}}" class="event-tile-join" catchtap="goToTicketDirect" data-id="{{item._id}}">Join</button>
+            <button wx:else class="event-tile-wallet" catchtap="goToTickets">View in Wallet</button>
+          </view>
+        </view>
+      </view>
+    </block>
+
+    <view wx:if="{{!showPaidEvents && filteredEvents.length === 0 && !loading}}" class="empty-state">
+      <view class="icon icon--list icon-empty"></view>
+      <text class="empty-title">{{selectedDate || searchKeyword ? 'No events found' : 'No upcoming events'}}</text>
+      <text class="empty-sub">{{selectedDate || searchKeyword ? 'Try adjusting your search or date filter' : 'New events will appear here when available'}}</text>
+      <view wx:if="{{selectedDate || searchKeyword}}" class="empty-clear-btn" bindtap="clearAllFilters">
+        <text class="empty-clear-txt">Clear filters</text>
+      </view>
+    </view>
+    <view wx:if="{{showPaidEvents && paidEvents.length === 0 && !loading}}" class="empty-state">
+      <view class="icon icon--calendar icon-empty"></view>
+      <text class="empty-title">No paid events available</text>
+      <text class="empty-sub">{{selectedDate || searchKeyword ? 'Try adjusting your search or date filter' : 'Paid events will appear here when available'}}</text>
+      <view wx:if="{{selectedDate || searchKeyword}}" class="empty-clear-btn" bindtap="clearAllFilters">
+        <text class="empty-clear-txt">Clear filters</text>
+      </view>
+      <view wx:else class="main-return-btn pressable" hover-class="pressed-soft" hover-start-time="20" hover-stay-time="80" bindtap="showFeedFromEmpty">
+        <text class="main-return-btn-text">View Main</text>
+      </view>
+    </view>
+
+    <view class="list-bottom-pad"></view>
+  </view>
+</scroll-view>
+
+<!-- Calendar Modal -->
+<bottom-sheet show="{{showCalendar}}" position="center" bind:close="toggleCalendar">
+  <view class="calendar-modal">
+    <view class="calendar-header">
+      <view class="cal-nav-btn" bindtap="prevMonth">
+        <text class="cal-nav-txt">‹</text>
+      </view>
+      <text class="calendar-month-title">{{currentMonth}}</text>
+      <view class="cal-nav-btn" bindtap="nextMonth">
+        <text class="cal-nav-txt">›</text>
+      </view>
+    </view>
+    <view class="calendar-grid">
+      <view class="calendar-weekday" wx:for="{{weekdays}}" wx:key="*this">{{item}}</view>
+      <view
+        wx:for="{{calendarDays}}"
+        wx:key="date"
+        class="calendar-day {{item.isEmpty ? 'cal-empty' : ''}} {{item.isToday ? 'cal-today' : ''}} {{selectedDate === item.date ? 'cal-selected' : ''}} {{item.hasEvent ? 'cal-has-event' : ''}}"
+        bindtap="selectDate"
+        data-date="{{item.date}}"
+      >
+        <text class="cal-day-num">{{item.day}}</text>
+        <view wx:if="{{item.hasEvent && !item.isEmpty}}" class="event-dot"></view>
+      </view>
+    </view>
+    <view class="calendar-actions">
+      <view class="cal-action-btn cal-action-clear" bindtap="clearDateFilter">
+        <text class="cal-action-txt">Clear</text>
+      </view>
+      <view class="cal-action-btn cal-action-done" bindtap="toggleCalendar">
+        <text class="cal-action-txt cal-action-done-txt">Done</text>
+      </view>
+    </view>
+  </view>
+</bottom-sheet>
+
+</view>
