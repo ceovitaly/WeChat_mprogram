@@ -57,22 +57,18 @@ const businessToday = (now) => {
 }
 
 // An event is over when the admin closed it, or when its end time has passed.
-// An endTime before noon belongs to the following morning (a 22:00→04:00 night
-// event dated the 10th actually ends at 04:00 on the 11th). Fails open: a
+// Mirrors the packaged Shared Core event clock: Shanghai wall-clock, an
+// endTime before noon belongs to the following morning. Fails open: a
 // malformed date/time counts as NOT ended, so a bad record stays visible rather
 // than silently vanishing. Never throws.
 const hasEnded = (event, now) => {
   const e = event || {}
-  if (e.isClosed) return true
-  if (!e.date || !e.endTime) return false
-  try {
-    const [y, m, d] = String(e.date).split('-').map(Number)
-    const [h, min] = String(e.endTime).split(':').map(Number)
-    const endDt = new Date(y, m - 1, d, h, min, 0, 0)
-    if (h < 12) endDt.setDate(endDt.getDate() + 1)
-    if (!isNaN(endDt.getTime()) && (now || new Date()) > endDt) return true
-  } catch (_) {}
-  return false
+  if (e.isClosed || e.deleting || e.status === 'cancelled') return true
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date || '') || !/^\d{2}:\d{2}$/.test(e.endTime || '')) return false
+  const [h, min] = String(e.endTime).split(':').map(Number)
+  if (h > 23 || min > 59) return false
+  const endMs = Date.parse(e.date + 'T00:00:00+08:00') + (h * 60 + min) * 60000 + (h < 12 ? 86400000 : 0)
+  return (now || Date.now()) >= endMs
 }
 
 module.exports = {

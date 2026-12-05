@@ -8,6 +8,7 @@ const geofence = require('./geofence');
 const { scanCollection } = require('./collectionScan');
 const { eventRange, eventHasEnded } = require('./core/eventTime');
 const assignment = require('./assignment');
+const { exposed, safeError } = require('./errors');
 const { createToken: createCheckinToken } = require('./checkinTokens');
 
 // ─── Door check-in tokens ───────────────────────────────────────────────────
@@ -463,7 +464,7 @@ async function refreshActivityReport(eventId) {
     return Object.assign({ ok: true }, result);
   } catch (e) {
     console.warn('[activity-archive] deferred', eventId, e && e.message);
-    return { ok: false, code: (e && e.message) || 'ARCHIVE_FAILED' };
+    return { ok: false, code: 'ARCHIVE_FAILED' };
   }
 }
 
@@ -858,7 +859,7 @@ exports.main = async (event, context) => {
       res.fileList.forEach(f => { if (f.tempFileURL) urlMap[f.fileID] = f.tempFileURL; });
       return { success: true, urlMap };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -908,7 +909,7 @@ exports.main = async (event, context) => {
         hasMore: !exhausted
       }
     } catch (e) {
-      return { success: false, error: e.message }
+      return safeError(e);
     }
   }
 
@@ -962,7 +963,7 @@ exports.main = async (event, context) => {
       const total = (countRes && countRes.total) || 0;
       return { success: true, data, total, hasMore: OFFSET + data.length < total };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -993,7 +994,7 @@ exports.main = async (event, context) => {
       }
       return { success: true, counts, codeCounts };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1020,7 +1021,7 @@ exports.main = async (event, context) => {
         .get();
       return { success: true, data: res.data || [] };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1202,7 +1203,7 @@ exports.main = async (event, context) => {
         serverNow: Date.now()
       };
     } catch (e) {
-      return { success: false, error: e.message };
+      return safeError(e);
     }
   }
 
@@ -1223,7 +1224,7 @@ exports.main = async (event, context) => {
       )].sort();
       return { success: true, promoterNames };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1247,7 +1248,7 @@ exports.main = async (event, context) => {
       const data = regs.map(r => Object.assign({}, r, { phone: r.guestPhone || healedPhones[r._openid] || '' }));
       return { success: true, data, total: data.length };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1260,7 +1261,7 @@ exports.main = async (event, context) => {
       const res = await db.collection('promoters').orderBy('createdAt', 'desc').limit(1000).get();
       return { success: true, data: res.data };
     } catch (e) {
-      return { success: false, error: e.message };
+      return safeError(e);
     }
   }
 
@@ -1272,7 +1273,7 @@ exports.main = async (event, context) => {
       });
       return { success: true };
     } catch (e) {
-      return { success: false, error: e.message };
+      return safeError(e);
     }
   }
 
@@ -1370,7 +1371,7 @@ exports.main = async (event, context) => {
 
       return { success: true, updatedGuests, updatedRegistrations };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1413,7 +1414,7 @@ exports.main = async (event, context) => {
       await db.collection('promoters').doc(id).remove();
       return { success: true, reassignedCount: affectedCount };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1437,7 +1438,7 @@ exports.main = async (event, context) => {
         eventTitle: evRes.data.title || ''
       };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1472,7 +1473,7 @@ exports.main = async (event, context) => {
       await db.collection(collectionName).doc(targetId).update({ data: { [fieldName]: next } });
       return { success: true };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1485,7 +1486,7 @@ exports.main = async (event, context) => {
       if (id) {
         await db.runTransaction(async tx => {
           const before = (await tx.collection('events').doc(id).get()).data;
-          if (!before) throw new Error('Event not found');
+          if (!before) throw exposed('Event not found');
           await assignment.validateAssignee(tx, eventData.counterStaffId);
           await assignment.validateSchedule(tx, db, eventData, id);
           const after = { ...before, ...eventData, _id: id };
@@ -1509,7 +1510,7 @@ exports.main = async (event, context) => {
         });
       }
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1566,7 +1567,7 @@ exports.main = async (event, context) => {
       if (ev && ev.data && (ev.data.isClosed || ev.data.activityArchived)) await refreshActivityReport(correctedEventId);
       return { success: true };
     } catch (e) {
-      return { success: false, error: e.message };
+      return safeError(e);
     }
   }
 
@@ -1595,7 +1596,7 @@ exports.main = async (event, context) => {
       });
       return { success: true, promoterId: res._id };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1615,7 +1616,7 @@ exports.main = async (event, context) => {
       const venue = res.data[0];
       return { success: true, venue: { _id: venue._id, name: venue.name } };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1633,7 +1634,7 @@ exports.main = async (event, context) => {
       const res = await db.collection('venues').limit(1000).get();
       return { success: true, data: res.data || [] };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1660,7 +1661,7 @@ exports.main = async (event, context) => {
       }
       return { success: true, galleryImages: next };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1714,7 +1715,7 @@ exports.main = async (event, context) => {
         return { success: true, id: res._id };
       }
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1732,7 +1733,7 @@ exports.main = async (event, context) => {
       });
       return { success: true };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1797,7 +1798,7 @@ exports.main = async (event, context) => {
       return { success: failed === 0, removed, failed, skippedLive, protectedCount, orphanCount: orphans.length,
         ...(failed ? { message: failed + ' orphan registration(s) could not be removed; re-run to retry.' } : {}) };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1897,7 +1898,7 @@ exports.main = async (event, context) => {
       return { success: failed === 0, removed, failed, protectedGroups, needsMerge, skippedWithoutIdentity,
         ...(failed ? { message: failed + ' duplicate(s) could not be removed; re-run to retry.' } : {}) };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1946,7 +1947,7 @@ exports.main = async (event, context) => {
       }
       return { success: true, patched: fixes.length };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1959,7 +1960,7 @@ exports.main = async (event, context) => {
       await db.collection('guests').doc(id).remove();
       return { success: true };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -1999,7 +2000,7 @@ exports.main = async (event, context) => {
       if (closureSnapshot) purgedImages = await purgeEventImages(db, closureSnapshot).catch(() => 0);
       return { success: true, purgedImages, reportBuilt, activityReportBuilt: activityReport.ok };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -2019,7 +2020,7 @@ exports.main = async (event, context) => {
       }
       return { success: true, purgedFiles, eventsCleaned };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -2048,7 +2049,7 @@ exports.main = async (event, context) => {
       const fresh = await db.collection('reports').doc('r_' + eventId).get().catch(() => null);
       return { success: true, report: (fresh && fresh.data) || null };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -2108,7 +2109,7 @@ exports.main = async (event, context) => {
 
       return { success: true, updatedRegistrations };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -2131,7 +2132,7 @@ exports.main = async (event, context) => {
         totalGuests: guests.total
       };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
@@ -2216,7 +2217,7 @@ exports.main = async (event, context) => {
       const events = evRes.data || [];
       return { success: true, data: await attachGuestCounts(db, events, event.includeArrivedCounts === true) };
     } catch (e) {
-      return { success: false, message: e.message };
+      return safeError(e);
     }
   }
 
