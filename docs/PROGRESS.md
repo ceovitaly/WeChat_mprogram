@@ -13,6 +13,7 @@
 - Local commit `b15ed3c` preserves the first migration safeguards and documentation; no remote push.
 - Added `packages/core` with typed, pure Staff/Event assignment decision and allowlisted diagnostics (not yet wired into server or clients). The existing TypeScript registration contract remains in `packages/contracts`; builds are pending permission.
 - Extracted bounded `_id`-cursor maintenance scan into `manageApplications/collectionScan.js` in place of offset/skip scanning. Hygiene actions remain dry-run only. Fixed missing `EVENTS` collection constant in activity-history append of late corrections. No cloud deployment.
+- Prepared (not executed) regression cases for paged maintenance scans, assignment policy and diagnostic allowlisting in `tests/{collection-scan,core}.test.mjs`.
 
 ## Next
 - Finish feature inventory, API/data contracts and baseline measurement before changing business logic.
