@@ -28,6 +28,9 @@ Page({
     venueIndex: -1,
     selectedVenueId: '',
     selectedVenueName: '',
+    counterStaff: [],
+    counterStaffIndex: -1,
+    counterStaffId: '',
 
     // Free entry toggle
     hasFreeEntry: true,
@@ -58,6 +61,7 @@ Page({
       isEdit: !!options.id
     })
     this._loadVenues()
+    this._loadCounterStaff()
     if (options.id) this._loadEvent(options.id)
   },
 
@@ -111,6 +115,16 @@ Page({
     }
   },
 
+  async _loadCounterStaff() {
+    try {
+      const res = await callFunction(CLOUD_FUNCTIONS.MANAGE_STAFF, { action: 'getAll' })
+      if (isUnauthorized(res)) { handleAuthFailure(); return }
+      if (!res || !res.success) throw new Error('Staff unavailable')
+      const counterStaff = (res.data || []).filter(member => member.role === 'counter')
+      this.setData({ counterStaff, counterStaffIndex: counterStaff.findIndex(member => member._id === this.data.counterStaffId) })
+    } catch (_) { wx.showToast({ title: 'Counter staff unavailable', icon: 'none' }) }
+  },
+
   async _loadEvent(id) {
     wx.showLoading({ title: 'Loading...', mask: true })
     try {
@@ -154,6 +168,8 @@ Page({
         imageDisplayUrls: displayUrls,
         selectedVenueId: e.venueId || '',
         selectedVenueName: e.venueName || '',
+        counterStaffId: e.counterStaffId || '',
+        counterStaffIndex: this.data.counterStaff.findIndex(member => member._id === e.counterStaffId),
         venueIndex: venueIndex >= 0 ? venueIndex : -1,
         hasFreeEntry: e.hasFreeEntry !== false,
         freeTicketsLimit: e.freeTicketsLimit || '',
@@ -200,6 +216,12 @@ Page({
       selectedVenueId: venue._id,
       selectedVenueName: venue.name
     })
+  },
+
+  onCounterStaffChange(e) {
+    const index = Number(e.detail.value)
+    const member = this.data.counterStaff[index]
+    if (member) this.setData({ counterStaffIndex: index, counterStaffId: member._id })
   },
 
   // ─── Packages Tab ────────────────────────────────────────
@@ -367,7 +389,7 @@ Page({
 
     const {
       title, date, startTime, endTime, description, externalLink,
-      selectedVenueId, selectedVenueName,
+      selectedVenueId, selectedVenueName, counterStaffId,
       images, tickets, tables, bottles,
       hasFreeEntry, hasPaidPackages, eventsOnly, paidPackages: paidPackagesRaw,
       freeTicketsLimit,
@@ -380,6 +402,7 @@ Page({
     if (errors.length > 0) {
       wx.showToast({ title: errors[0], icon: 'none' }); return
     }
+    if (!counterStaffId) { wx.showToast({ title: 'Assign a counter employee', icon: 'none' }); return }
 
     const normalizedExternalLink = (externalLink || '').trim()
     if (normalizedExternalLink && !/^https?:\/\/\S+$/i.test(normalizedExternalLink)) {
@@ -437,6 +460,7 @@ Page({
         endTime,
         venueId: selectedVenueId,
         venueName: selectedVenueName,
+        counterStaffId,
         images: finalImages,
         promoImages: finalImages,
         coverImage: finalImages[0] || '',

@@ -4,73 +4,27 @@
 </view>
 
 <!-- ══ STEP 1: VENUE ══ -->
-<view wx:if="{{step === 'venue'}}" class="step-venue">
-  <view class="venue-bg-gradient" />
+<view wx:if="{{step === 'unassigned'}}" class="step-venue">
   <view class="venue-hero">
-    <text class="venue-app-name">THE LIST</text>
     <text class="venue-greeting">{{staffName ? 'Hi, ' + staffName + '!' : 'Welcome'}}</text>
-    <text class="venue-hint">Enter the venue code to start your shift</text>
+    <text class="venue-hint">No active event is assigned to you. Ask your administrator.</text>
   </view>
-  <view class="venue-card">
-    <!-- No label and no "password" wording anywhere near the field: iOS
-         keychain heuristics flag fields that look like passwords and pop the
-         "save password" sheet on every shift start. It's a shared door code,
-         not a credential. -->
-    <input
-      class="venue-input"
-      placeholder="Enter code"
-      placeholder-class="input-placeholder"
-      value="{{clubCode}}"
-      bindinput="onCodeInput"
-      confirm-type="done"
-      bindconfirm="enterVenue"
-    />
-    <view class="primary-btn" bindtap="enterVenue">
-      <text class="primary-btn-text">Enter</text>
-    </view>
-    <view class="danger-btn" bindtap="confirmLogout">
-      <text class="danger-btn-text">Log Out</text>
-    </view>
-  </view>
+  <view class="primary-btn" bindtap="enterVenue"><text class="primary-btn-text">Refresh assignment</text></view>
+  <view class="danger-btn" bindtap="confirmLogout"><text class="danger-btn-text">Log Out</text></view>
 </view>
 
 <!-- ══ STEP 2: EVENTS ══ -->
 <view wx:if="{{step === 'event'}}" class="step-event">
   <nav-bar title="{{venueName}}" show-back back-color="#FF3B30" auto-back="{{false}}" bind:back="leaveVenue" />
   <view wx:if="{{geolocationVerification}}" class="arrival-confirm" bindtap="confirmArrival">
-    {{arrivalConfirmed ? 'Location ready · select an event to verify' : 'Confirm Arrival'}}
+    {{arrivalConfirmed ? 'Location ready · start shift to verify' : 'Confirm Arrival'}}
   </view>
-  <scroll-view class="step-scroll" scroll-y>
-    <view wx:if="{{isLoading}}" class="empty-state">
-      <text class="empty-text">Loading...</text>
+  <view class="step-scroll">
+    <view class="event-card"><text class="event-cover-title">{{currentEvent.title}}</text>
+      <text class="event-date">{{currentEvent.date}} · {{currentEvent.startTime}} — {{currentEvent.endTime}}</text>
     </view>
-    <view wx:elif="{{events.length === 0}}" class="empty-state">
-      <text class="empty-icon">📅</text>
-      <text class="empty-text">No upcoming events</text>
-    </view>
-    <view wx:else class="events-list">
-      <text class="section-label">Select event</text>
-      <view
-        wx:for="{{events}}"
-        wx:key="_id"
-        class="event-card"
-        bindtap="selectEvent"
-        data-event="{{item}}"
-      >
-        <view class="event-cover">
-          <text class="event-cover-title">{{item.title}}</text>
-        </view>
-        <view class="event-info">
-          <view class="event-meta">
-            <text class="event-time">{{item.startTime}} — {{item.endTime}}</text>
-            <text class="event-date">{{item.date}}</text>
-          </view>
-          <text class="chevron">›</text>
-        </view>
-      </view>
-    </view>
-    <view class="safe-area-bottom"/>
-  </scroll-view>
+    <view class="primary-btn" bindtap="selectEvent"><text class="primary-btn-text">Start assigned shift</text></view>
+  </view>
 </view>
 
 <!-- ══ STEP 3: GUESTS ══ -->

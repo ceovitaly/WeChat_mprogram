@@ -5,7 +5,7 @@ const EVENTS = 'events';
 const id = () => crypto.randomBytes(16).toString('hex');
 const safe = value => typeof value === 'string' ? value.slice(0, 160) : value;
 const BUSINESS = ['title', 'date', 'startTime', 'endTime', 'venueId', 'venueName', 'partyCapacity',
-  'afterPartyCapacity', 'lateAfterPartyCapacity', 'hasFreeEntry', 'freeTicketsLimit', 'freeUntil',
+  'afterPartyCapacity', 'lateAfterPartyCapacity', 'counterStaffId', 'hasFreeEntry', 'freeTicketsLimit', 'freeUntil',
   'hasPaidPackages', 'eventsOnly', 'isFree', 'isPaid', 'status', 'isClosed'];
 function changes(before, after) {
   const out = {};

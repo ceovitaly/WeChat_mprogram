@@ -3,6 +3,7 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 const crypto = require('crypto');
 const counterSession = require('./counterSession');
+const { hashPassword } = require('./passwords');
 
 const generatePassword = (length = 12) => {
   const charset = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -18,14 +19,13 @@ async function getCallerStaff(db) {
   const wxContext = cloud.getWXContext();
   const openid = wxContext.OPENID;
   if (!openid) return null;
-  // Same collision guard as manageApplications: an admin who tested a
-  // counter's workspace from their own WeChat leaves their openid on that
-  // counter's doc, and a bare limit(1) could resolve the caller as the
-  // counter. Prefer the admin-role match among a few candidates.
+  // Duplicate OpenID mappings are ambiguous; fail closed instead of preferring
+  // a role. A Counter must have consumed a one-time invitation.
   const res = await db.collection('staff').where({ lastOpenid: openid }).limit(5).get();
   const rows = res.data || [];
-  if (rows.length === 0) return null;
-  return rows.find(s => s.role === 'admin') || rows[0];
+  if (rows.length !== 1) return null;
+  return rows[0].role === 'admin' || (rows[0].role === 'counter' && rows[0].identityBound === true)
+    ? rows[0] : null;
 }
 
 async function changeStaffAndRevoke(staffId, admin, update) {
@@ -48,6 +48,12 @@ async function changeStaffAndRevoke(staffId, admin, update) {
         adminName: admin.name || '', role: 'admin', actorId: admin._id, actorName: admin.name || '',
         actorRole: 'admin', sessionId: session.idHash, reason: 'access_revoked', result: 'success'
       } });
+    }
+    if ((!update || update.lastOpenid === '') && staff.lastOpenid) {
+      const identityId = crypto.createHash('sha256').update(staff.lastOpenid).digest('hex');
+      const identity = (await tx.collection('staff_identity').doc(identityId).get()).data;
+      if (identity && identity.staffId === staffId)
+        await tx.collection('staff_identity').doc(identityId).remove();
     }
     if (update) await tx.collection('staff').doc(staffId).update({ data: update });
     else await tx.collection('staff').doc(staffId).remove();
@@ -139,7 +145,15 @@ exports.main = async (event, context) => {
   // ADD NEW STAFF
   if (action === 'add') {
     try {
-      const finalPassword = password ? String(password) : generatePassword();
+      const isCounter = (role || 'counter') === 'counter';
+      const finalPassword = isCounter ? generatePassword() : (password ? String(password) : generatePassword());
+      const normalizedPhone = String(phone || '').replace(/[\s()+-]/g, '');
+      if (isCounter && !/^\d{7,15}$/.test(normalizedPhone)) return { success: false, message: 'Valid phone required' };
+      if (isCounter) {
+        const duplicates = await db.collection('staff').where({ phone: normalizedPhone }).limit(1).get();
+        if ((duplicates.data || []).length) return { success: false, message: 'Phone already assigned' };
+      }
+      const invitationHash = isCounter ? await hashPassword(finalPassword) : '';
       if (finalPassword.startsWith('scrypt$')) {
         return { success: false, message: 'Password uses a reserved format' };
       }
@@ -148,9 +162,11 @@ exports.main = async (event, context) => {
         const created = await tx.collection('staff').add({ data: {
           name: name.trim(),
           // Preserve the deployed login format, explicitly requested by the admin.
-          password: finalPassword,
+          password: isCounter ? '' : finalPassword,
           role: role || 'counter',
-          phone: (phone || '').trim(),
+          phone: isCounter ? normalizedPhone : (phone || '').trim(),
+          ...(isCounter ? { temporaryPasswordHash: invitationHash,
+            temporaryPasswordExpiresAt: Date.now() + 24 * 60 * 60 * 1000 } : {}),
           createdAt: db.serverDate(),
           updatedAt: db.serverDate()
         } });
@@ -170,17 +186,30 @@ exports.main = async (event, context) => {
   // UPDATE STAFF
   if (action === 'update') {
     try {
+      const isCounter = (role || 'counter') === 'counter';
+      const normalizedPhone = String(phone || '').replace(/[\s()+-]/g, '');
+      if (isCounter && !/^\d{7,15}$/.test(normalizedPhone)) return { success: false, message: 'Valid phone required' };
+      if (isCounter) {
+        const duplicates = await db.collection('staff').where({ phone: normalizedPhone }).limit(2).get();
+        if ((duplicates.data || []).some(row => row._id !== id)) return { success: false, message: 'Phone already assigned' };
+      }
       const updateData = {
         name: name.trim(),
         role: role || 'counter',
-        phone: (phone || '').trim(),
+        phone: isCounter ? normalizedPhone : (phone || '').trim(),
         updatedAt: db.serverDate()
       };
       if (password) {
         if (String(password).startsWith('scrypt$')) {
           return { success: false, message: 'Password uses a reserved format' };
         }
-        updateData.password = String(password);
+        if (isCounter) {
+          updateData.temporaryPasswordHash = await hashPassword(password);
+          updateData.temporaryPasswordExpiresAt = Date.now() + 24 * 60 * 60 * 1000;
+          updateData.lastOpenid = '';
+          updateData.identityBound = false;
+          updateData.password = '';
+        } else updateData.password = String(password);
         updateData.passwordChangedAt = db.serverDate();
       }
       await changeStaffAndRevoke(id, caller, updateData);

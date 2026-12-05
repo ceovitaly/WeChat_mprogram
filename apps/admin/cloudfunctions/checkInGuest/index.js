@@ -8,8 +8,9 @@ async function getCallerStaff(db) {
   const wxContext = cloud.getWXContext();
   const openid = wxContext.OPENID;
   if (!openid) return null;
-  const res = await db.collection('staff').where({ lastOpenid: openid }).limit(1).get();
-  return (res.data && res.data.length > 0) ? res.data[0] : null;
+  const res = await db.collection('staff').where({ lastOpenid: openid }).limit(2).get();
+  const member = (res.data && res.data.length === 1) ? res.data[0] : null;
+  return member && (member.role !== 'counter' || member.identityBound === true) ? member : null;
 }
 
 exports.main = async (event) => {
@@ -22,7 +23,7 @@ exports.main = async (event) => {
     const regRes = await db.collection('registrations').doc(registrationId).get();
     const reg = regRes && regRes.data;
     if (!reg) return { success: false, message: 'Registration not found' };
-    if (caller.role === 'counter' && (event.counterSession || counterSession.enforced()) &&
+    if (caller.role === 'counter' &&
         !(await counterSession.validate(db, caller, event.counterSession, reg.eventId))) {
       return { success: false, code: 'COUNTER_SESSION_INVALID', message: 'Session expired' };
     }

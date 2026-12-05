@@ -26,7 +26,8 @@ async function validate(db, caller, token, eventId) {
       session.eventId !== eventId) return false;
   const evRead = await optionalDoc(db.collection('events').doc(eventId));
   const ev = evRead && evRead.data;
-  return !!(ev && !ended(ev) && (ev.venueId ? ev.venueId === venue._id : ev.venueName === venue.name));
+  return !!(ev && ev.counterStaffId === caller._id && !ended(ev) &&
+    (ev.venueId ? ev.venueId === venue._id : ev.venueName === venue.name));
 }
 async function checkIn(db, caller, token, registrationId, arrivedAt) {
   if (!token || typeof token.venueId !== 'string' || typeof token.sessionId !== 'string') {
@@ -45,7 +46,7 @@ async function checkIn(db, caller, token, registrationId, arrivedAt) {
           session.openid !== caller.lastOpenid || session.version !== (venue.passwordVersion || 0) ||
           session.eventId !== reg.eventId) throw new Error('COUNTER_SESSION_INVALID');
       const ev = (await tx.collection('events').doc(reg.eventId).get()).data;
-      if (ended(ev) || (ev.venueId ? ev.venueId !== venue._id : ev.venueName !== venue.name)) throw new Error('COUNTER_SESSION_INVALID');
+      if (ended(ev) || ev.counterStaffId !== staff._id || (ev.venueId ? ev.venueId !== venue._id : ev.venueName !== venue.name)) throw new Error('COUNTER_SESSION_INVALID');
       await tx.collection('venues').doc(venue._id).update({ data: { 'counterSession.guardAt': db.serverDate() } });
       await tx.collection('staff').doc(staff._id).update({ data: { counterSessionGuardAt: db.serverDate() } });
       await tx.collection('events').doc(reg.eventId).update({ data: { counterSessionGuardAt: db.serverDate() } });

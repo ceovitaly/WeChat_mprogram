@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const geofence = require('./geofence');
+const assignment = require('./assignment');
 
 const enforcement = () => process.env.COUNTER_SESSION_ENFORCEMENT === 'ENFORCED';
 const now = () => Date.now();
@@ -64,7 +65,7 @@ async function mutate(db, caller, token, eventId, change) {
           session.openid !== caller.lastOpenid || session.version !== (venue.passwordVersion || 0) ||
           session.eventId !== eventId) throw new Error('COUNTER_SESSION_INVALID');
       const ev = (await tx.collection('events').doc(eventId).get()).data;
-      if (ended(ev) || (ev.venueId ? ev.venueId !== venue._id : ev.venueName !== venue.name)) throw new Error('COUNTER_SESSION_INVALID');
+      if (ended(ev) || !assignment.assigned(staff, ev) || (ev.venueId ? ev.venueId !== venue._id : ev.venueName !== venue.name)) throw new Error('COUNTER_SESSION_INVALID');
       await tx.collection('venues').doc(venue._id).update({ data: { 'counterSession.guardAt': db.serverDate() } });
       await tx.collection('staff').doc(staff._id).update({ data: { counterSessionGuardAt: db.serverDate() } });
       await tx.collection('events').doc(eventId).update({ data: { counterSessionGuardAt: db.serverDate() } });
@@ -103,7 +104,7 @@ async function validate(db, caller, token, eventId, refresh = false) {
   try { evRes = await optionalDoc(db.collection('events').doc(session.eventId)); }
   catch (_) { return result('COUNTER_OPERATION_RETRY', 'Session check unavailable. Please retry.'); }
   const ev = evRes && evRes.data;
-  if (!ev || ended(ev) || (ev.venueId ? ev.venueId !== venueId : ev.venueName !== venue.name)) {
+  if (!ev || !assignment.assigned(caller, ev) || ended(ev) || (ev.venueId ? ev.venueId !== venueId : ev.venueName !== venue.name)) {
     const closed = await release(db, caller, token, 'COUNTER_EVENT_COMPLETED');
     if (!closed.success && closed.code !== 'COUNTER_SESSION_INVALID') return closed;
     return result('COUNTER_SESSION_INVALID', 'Session expired');
@@ -116,7 +117,7 @@ async function validate(db, caller, token, eventId, refresh = false) {
         if (!current || current.idHash !== hash(sessionId) || current.staffId !== caller._id ||
             current.openid !== caller.lastOpenid || current.version !== (fresh.passwordVersion || 0)) throw new Error('COUNTER_SESSION_INVALID');
         const currentEvent = (await tx.collection('events').doc(current.eventId).get()).data;
-        if (ended(currentEvent) || (currentEvent.venueId ? currentEvent.venueId !== venueId
+        if (!assignment.assigned(caller, currentEvent) || ended(currentEvent) || (currentEvent.venueId ? currentEvent.venueId !== venueId
           : currentEvent.venueName !== fresh.name)) throw new Error('COUNTER_SESSION_INVALID');
         await tx.collection('venues').doc(venueId).update({ data: {
           'counterSession.expiresAt': eventEndMs(currentEvent), 'counterSession.lastActiveAt': db.serverDate()
@@ -149,13 +150,12 @@ async function release(db, caller, token, type = 'COUNTER_LOGOUT') {
 }
 
 async function begin(db, caller, password, eventId, location) {
-  if (caller.role !== 'counter' || typeof password !== 'string' || !password.trim() || !eventId) return result('COUNTER_INVALID_PASSWORD', 'Invalid password');
-  const matches = await db.collection('venues').where({ password: password.trim() }).limit(2).get();
-  const venue = matches.data && matches.data[0];
-  if (!venue) { await log(db, 'COUNTER_INVALID_PASSWORD', null, caller, { result: 'denied' }); return result('COUNTER_INVALID_PASSWORD', 'Invalid password'); }
+  if (caller.role !== 'counter' || !eventId) return result('COUNTER_SESSION_INVALID', 'Event unavailable');
   const evRes = await db.collection('events').doc(eventId).get().catch(() => null);
   const ev = evRes && evRes.data;
-  if (!ev || ended(ev) || (ev.venueId ? ev.venueId !== venue._id : ev.venueName !== venue.name)) return result('COUNTER_SESSION_INVALID', 'Event unavailable');
+  if (!assignment.assigned(caller, ev)) return result('EVENT_UNASSIGNED', 'Event not assigned');
+  const venue = (await db.collection('venues').doc(ev.venueId).get()).data;
+  if (!venue || ended(ev) || (ev.venueId ? ev.venueId !== venue._id : ev.venueName !== venue.name)) return result('COUNTER_SESSION_INVALID', 'Event unavailable');
   const sessionId = crypto.randomBytes(32).toString('hex');
   const arrivalId = crypto.randomBytes(16).toString('hex');
   try {
@@ -163,11 +163,11 @@ async function begin(db, caller, password, eventId, location) {
       const staff = (await tx.collection('staff').doc(caller._id).get()).data;
       if (!staff || staff.role !== 'counter' || staff.lastOpenid !== caller.lastOpenid) throw new Error('COUNTER_SESSION_INVALID');
       const current = (await tx.collection('venues').doc(venue._id).get()).data;
-      if (!current || current.password !== password.trim()) throw new Error('COUNTER_INVALID_PASSWORD');
+      if (!current) throw new Error('COUNTER_SESSION_INVALID');
       const arrival = geofence.verify(current, location);
       if (!arrival.ok) throw new Error(arrival.code);
       const activeEvent = (await tx.collection('events').doc(eventId).get()).data;
-      if (ended(activeEvent) || (activeEvent.venueId ? activeEvent.venueId !== current._id : activeEvent.venueName !== current.name)) throw new Error('COUNTER_SESSION_INVALID');
+      if (!assignment.assigned(staff, activeEvent) || ended(activeEvent) || (activeEvent.venueId ? activeEvent.venueId !== current._id : activeEvent.venueName !== current.name)) throw new Error('COUNTER_SESSION_INVALID');
       const old = current.counterSession;
       const sameOwner = old && old.staffId === staff._id && old.openid === staff.lastOpenid;
       let oldEventEnded = false;

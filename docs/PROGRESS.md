@@ -14,13 +14,15 @@
 - Added `packages/core` with typed, pure Staff/Event assignment decision and allowlisted diagnostics (not yet wired into server or clients). The existing TypeScript registration contract remains in `packages/contracts`; builds are pending permission.
 - Extracted bounded `_id`-cursor maintenance scan into `manageApplications/collectionScan.js` in place of offset/skip scanning. Hygiene actions remain dry-run only. Fixed missing `EVENTS` collection constant in activity-history append of late corrections. No cloud deployment.
 - Prepared (not executed) regression cases for paged maintenance scans, assignment policy and diagnostic allowlisting in `tests/{collection-scan,core}.test.mjs`.
+- Connected Beta-only Admin event editor to Counter assignment, server `saveEvent` assignee/schedule checks and Counter Workspace assigned-event lookup; Counter session begin/validate/mutation plus checkInGuest reject unassigned calls. Venue password selection is disabled for Counter; Confirm Arrival remains. Added phone + single-use invitation claim, hashed expiring invitation, OpenID binding and server automatic login; existing Admin password login remains. These are source changes only, not verified by tests/build/device or cloud. Shared TypeScript Core is NOT yet bundled into runtime; cloud function has a packaged JS counterpart.
 
 ## Next
 - Finish feature inventory, API/data contracts and baseline measurement before changing business logic.
 - Confirm third-party licenses and size impact before adopting packages.
 - Implement compatible, small domain modules and their unexecuted tests. No tests/builds/Preview/cloud operations without owner approval.
 - Source cleanup and archive purge remain disabled until a separately verified migration plan and owner approval.
-- Assignment persistence, staff identity binding, server integration and UI are not yet implemented. Static review cannot prove scan consistency under concurrent writes; no destructive path is enabled.
+- TypeScript Shared Core is not yet bundled into runtime; its assignment policy currently has a separately packaged JS server implementation. Runtime parity and concurrency remain unverified without build/tests.
+- Before any rollout: isolated CloudBase environment and server-only `staff_identity` collection; review `staff(phone,lastOpenid)` and `events(counterStaffId,date)` indexes, duplicate staff phone/OpenID records and migrate legacy events with explicit Counter assignment. Do not deploy to shared production; source changes require full cross-function/device testing.
 
 ## Phase acceptance
 Preparation requires readable backup of all files (currently blocked by cloud-sync placeholders), complete provenance and preserved configuration. Feature audit requires every Alpha page/action mapped to a Beta module and verification criterion. No phase is labelled complete merely because files were copied.

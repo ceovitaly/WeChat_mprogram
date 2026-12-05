@@ -8,9 +8,13 @@
 
 <view class="card">
   <text class="card-title">Sign In</text>
-  <text class="card-desc">Enter credentials provided by your administrator</text>
+  <text class="card-desc">Counter: phone and one-time invitation code. Admin: existing login.</text>
+  <view class="input-group"><text bindtap="setCounterMode">Counter invitation</text> · <text bindtap="setAdminMode">Admin login</text></view>
 
-  <view class="input-group">
+  <view wx:if="{{mode === 'counter'}}" class="input-group">
+    <input class="ios-input" placeholder="Phone number" type="number" bindinput="onInputPhone" value="{{phone}}" confirm-type="next" />
+  </view>
+  <view wx:else class="input-group">
     <input
       class="ios-input"
       placeholder="Login"

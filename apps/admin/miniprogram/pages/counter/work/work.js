@@ -6,7 +6,7 @@ const { startLiveSync } = require('../../../utils/liveSync')
 const phoneMatch = require('../../../utils/phoneMatch')
 const refCache = require('../../../utils/refCache')
 const { createMatrix } = require('../../../utils/qrCode')
-const { businessToday, hasEnded } = require('../../../utils/format')
+const { hasEnded } = require('../../../utils/format')
 const { createArrivalGroupAssigner } = require('../../../utils/arrivalGroups')
 
 // checkedInAt normalizer: the server value (db.serverDate()) crosses the cloud-function
@@ -243,7 +243,7 @@ Page({
     const staffId = user ? (user._id || '') : ''
     this.setData({ staffName, staffId })
     const session = app.globalData.counterSession
-    if (!session) { this.resetCounterWorkspace(); return }
+    if (!session) { this.resetCounterWorkspace(); this._loadAssignment(); return }
     if (this._restorePending) return
     this._restorePending = true
     this._stopHeartbeat()
@@ -291,11 +291,11 @@ Page({
     this._stopLiveUpdates()
     this._stopQrCountdown()
     this._venuePassword = ''
-    this.setData({ step: 'venue', clubCode: '', currentVenueId: '', venueName: '', currentEvent: null,
+    this.setData({ step: 'unassigned', clubCode: '', currentVenueId: '', venueName: '', currentEvent: null,
       events: [], guests: [], filteredGuests: [], arrivedGuests: [], filteredArrivedGuests: [],
       arrivedSections: [], filteredArrivedSections: [], showCheckinQr: false })
     if (message) wx.showModal({ title: 'Session expired', content: message === 'Session expired'
-      ? 'Your session has ended. Please enter the venue password again.' : message, showCancel: false })
+      ? 'Your session has ended. Your assigned event will be refreshed.' : message, showCancel: false })
   },
 
   _stopHeartbeat() {
@@ -368,33 +368,26 @@ Page({
 
   // ─── Step 1 ───────────────────────────────────────────────
 
-  onCodeInput(e) { this.setData({ clubCode: e.detail.value.toUpperCase() }) },
-
-  async enterVenue() {
-    const code = this.data.clubCode.trim()
-    if (!code) { wx.showToast({ title: 'Enter password', icon: 'none' }); return }
-    wx.showLoading({ title: 'Verifying...', mask: true })
+  async _loadAssignment() {
+    if (this._assignmentBusy) return
+    this._assignmentBusy = true
+    this.setData({ step: 'restoring' })
     try {
-      // Server-side check — the venues collection (door passwords) is not client-readable.
-      const res = await callFunction(CLOUD_FUNCTIONS.MANAGE_APPLICATIONS, { action: 'prepareCounterVenue', password: code })
-      if (res && res.success && res.venue) {
-        const venue = res.venue
-        this._venuePassword = code
-        this._arrivalLocation = null
-        this.setData({ step: 'event', venueName: venue.name, currentVenueId: venue._id,
-          geolocationVerification: venue.geolocationVerification === true, arrivalConfirmed: false,
-          clubCode: '', events: res.events || [] })
-      } else if (isUnauthorized(res)) {
-        handleAuthFailure()
-      } else {
-        wx.showToast({ title: (res && res.message) || 'Invalid password', icon: 'none' })
+      const res = await callFunction(CLOUD_FUNCTIONS.MANAGE_APPLICATIONS, { action: 'getAssignedEvent' })
+      if (isUnauthorized(res)) { handleAuthFailure(); return }
+      if (!res || !res.success || !res.event || !res.venue) {
+        this.setData({ step: 'unassigned' })
+        return
       }
-    } catch (e) {
-      wx.showToast({ title: 'Connection error', icon: 'none' })
-    } finally {
-      wx.hideLoading()
-    }
+      this.setData({ step: 'event', currentEvent: res.event, events: [res.event],
+        venueName: res.venue.name, currentVenueId: res.venue._id,
+        geolocationVerification: res.venue.geolocationVerification === true,
+        arrivalConfirmed: false })
+    } catch (_) { this.setData({ step: 'unassigned' }) }
+    finally { this._assignmentBusy = false }
   },
+
+  async enterVenue() { this._loadAssignment() },
 
   async _releaseCounterSession() {
     const session = app.globalData.counterSession
@@ -425,7 +418,7 @@ Page({
         wx.removeStorageSync('currentEvent')
         // Navigation is always hidden for counter role
         this.setData({
-          step: 'venue', venueName: '', currentVenueId: '', currentEvent: null,
+          step: 'unassigned', venueName: '', currentVenueId: '', currentEvent: null,
           events: [], guests: [], filteredGuests: [], arrivedGuests: [], totalExpected: 0
         })
       }
@@ -448,42 +441,16 @@ Page({
       } })
   },
 
-  async _fetchEvents() {
-    this.setData({ isLoading: true })
-    try {
-      // Venue name comes from the login step / storage — events reference venues by
-      // name, and the venues collection itself is not client-readable.
-      const venueName = this.data.venueName || wx.getStorageSync('currentVenueName')
-      // Server-side date filter: a client-issued query is capped at 20 docs regardless
-      // of .limit(), so ascending order returned the venue's oldest history and the
-      // upcoming events were never in the result set to filter. businessToday() (6 AM
-      // shift day) is passed through unchanged.
-      const res = await callFunction(CLOUD_FUNCTIONS.MANAGE_APPLICATIONS, {
-        action: 'getEvents',
-        venueName,
-        dateGte: businessToday()
-      })
-      if (!res || !res.success) {
-        this.setData({ isLoading: false })
-        if (isUnauthorized(res)) { handleAuthFailure(); return }
-        return
-      }
-      this.setData({ events: res.data || [], isLoading: false })
-    } catch (e) {
-      this.setData({ isLoading: false })
-    }
-  },
-
   async selectEvent(e) {
     if (this._selectingEvent) return
-    const { event } = e.currentTarget.dataset
-    if (!this._venuePassword) { this.resetCounterWorkspace(); return }
+    const event = this.data.currentEvent
+    if (!event || !event._id) { this._loadAssignment(); return }
     if (this.data.geolocationVerification && !this.data.arrivalConfirmed) {
       wx.showToast({ title: 'Confirm arrival first', icon: 'none' }); return
     }
     this._selectingEvent = true
     const res = await callFunction(CLOUD_FUNCTIONS.MANAGE_APPLICATIONS, {
-      action: 'beginCounterSession', password: this._venuePassword, eventId: event._id,
+      action: 'beginCounterSession', eventId: event._id,
       location: this.data.geolocationVerification ? this._arrivalLocation : undefined
     }).catch(() => null)
     this._selectingEvent = false

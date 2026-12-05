@@ -6,6 +6,7 @@ const activityHistory = require('./activityHistory');
 const activityArchive = require('./activityArchive');
 const geofence = require('./geofence');
 const { scanCollection } = require('./collectionScan');
+const assignment = require('./assignment');
 const { createToken: createCheckinToken } = require('./checkinTokens');
 
 // ─── Door check-in tokens ───────────────────────────────────────────────────
@@ -54,17 +55,13 @@ async function getCallerStaff(db) {
   const wxContext = cloud.getWXContext();
   const openid = wxContext.OPENID;
   if (!openid) return null;
-  // One openid can sit on SEVERAL staff docs: an admin who logs into a
-  // counter's workspace from their own WeChat (support/testing) leaves their
-  // openid on that counter's doc too. loginStaff clears the stale copy on the
-  // NEXT login, but until then a bare limit(1) could resolve the caller as
-  // the counter — silently demoting the admin and locking every admin-only
-  // action ("Forbidden" lists on Team pages). Fetch a few matches and prefer
-  // the admin role; the collision then costs nothing.
+  // Any duplicate OpenID mapping is ambiguous: fail closed until the admin
+  // resolves it. Counter identity also requires a consumed invitation.
   const res = await db.collection('staff').where({ lastOpenid: openid }).limit(5).get();
   const rows = res.data || [];
-  if (rows.length === 0) return null;
-  return rows.find(s => s.role === 'admin') || rows[0];
+  if (rows.length !== 1) return null;
+  return rows[0].role === 'admin' || (rows[0].role === 'counter' && rows[0].identityBound === true)
+    ? rows[0] : null;
 }
 
 // ─── Registration read model ────────────────────────────────────────────────
@@ -736,9 +733,29 @@ exports.main = async (event, context) => {
   if (!caller) {
     return { success: false, message: 'Unauthorized' };
   }
-  const COUNTER_ALLOWED_ACTIONS = ['getRegistrations', 'getPromoters', 'getEventPromoters', 'getPromoterGuests', 'markAttendance', 'uncheckGuest', 'verifyVenuePassword', 'getEvents', 'issueCheckinToken', 'prepareCounterVenue', 'beginCounterSession', 'restoreCounterSession', 'heartbeatCounterSession', 'endCounterSession'];
+  const COUNTER_ALLOWED_ACTIONS = ['getAssignedEvent', 'getRegistrations', 'getPromoters', 'getEventPromoters', 'getPromoterGuests', 'markAttendance', 'uncheckGuest', 'issueCheckinToken', 'beginCounterSession', 'restoreCounterSession', 'heartbeatCounterSession', 'endCounterSession'];
   if (caller.role !== 'admin' && !COUNTER_ALLOWED_ACTIONS.includes(action)) {
     return { success: false, message: 'Forbidden' };
+  }
+  if (action === 'getAssignedEvent') {
+    if (caller.role !== 'counter') return { success: false, message: 'Forbidden' };
+    try {
+      const found = await db.collection('events').where({ counterStaffId: caller._id, status: 'active' }).limit(20).get();
+      if (!found || !Array.isArray(found.data) || found.data.length >= 20)
+        return { success: false, code: 'EVENT_ASSIGNMENT_UNAVAILABLE', message: 'Cannot verify assigned events' };
+      const active = found.data.filter(ev => !counterSession.ended(ev));
+      const now = Date.now();
+      const current = active.filter(ev => { const slot = assignment.bounds(ev); return slot.start <= now && now < slot.end; });
+      if (current.length > 1) return { success: false, code: 'EVENT_ASSIGNMENT_UNAVAILABLE', message: 'Overlapping assigned events' };
+      const ev = current[0] || active.sort((a, b) => assignment.bounds(a).start - assignment.bounds(b).start)[0];
+      if (!ev) return { success: false, code: 'EVENT_ASSIGNMENT_UNAVAILABLE', message: 'Ask your administrator to assign an active event' };
+      const venue = (await db.collection('venues').doc(ev.venueId).get()).data;
+      if (!venue) return { success: false, code: 'EVENT_ASSIGNMENT_UNAVAILABLE', message: 'Assigned venue unavailable' };
+      return { success: true, event: { _id: ev._id, title: ev.title, date: ev.date,
+        startTime: ev.startTime, endTime: ev.endTime, venueId: ev.venueId, venueName: ev.venueName },
+        venue: { _id: venue._id, name: venue.name,
+          geolocationVerification: geofence.isEnabled(venue) } };
+    } catch (_) { return { success: false, code: 'EVENT_ASSIGNMENT_UNAVAILABLE', message: 'Assigned event unavailable' }; }
   }
   if (action === 'historyVenues' || action === 'historyEvents' || action === 'historyTimeline' || action === 'historySessions' ||
       action === 'getEventActivityReport' || action === 'getEventActivityReportFile') {
@@ -769,22 +786,7 @@ exports.main = async (event, context) => {
   }
   if (action === 'beginCounterSession') return counterSession.begin(db, caller, event.password, event.eventId, event.location);
   if (action === 'prepareCounterVenue') {
-    if (caller.role !== 'counter' || typeof event.password !== 'string' || !event.password.trim()) return { success: false, message: 'Invalid password' };
-    const found = await db.collection('venues').where({ password: event.password.trim() }).limit(1).get();
-    const venue = found.data && found.data[0];
-    if (!venue) { await counterSession.log(db, 'COUNTER_INVALID_PASSWORD', null, caller, { result: 'denied' }); return { success: false, message: 'Invalid password' }; }
-    const events = await db.collection('events').where({ venueId: venue._id }).limit(100).get();
-    const legacy = await db.collection('events').where({ venueName: venue.name }).limit(100).get();
-    const byId = {};
-    (events.data || []).concat(legacy.data || []).forEach(ev => {
-      if (!counterSession.ended(ev)) byId[ev._id] = {
-        _id: ev._id, title: ev.title, date: ev.date, startTime: ev.startTime, endTime: ev.endTime,
-        venueId: ev.venueId, venueName: ev.venueName, partyCapacity: ev.partyCapacity,
-        afterPartyCapacity: ev.afterPartyCapacity, lateAfterPartyCapacity: ev.lateAfterPartyCapacity
-      };
-    });
-    return { success: true, venue: { _id: venue._id, name: venue.name,
-      geolocationVerification: geofence.isEnabled(venue) }, events: Object.values(byId) };
+    return { success: false, code: 'EVENT_UNASSIGNED', message: 'Use your assigned event' };
   }
   if (action === 'heartbeatCounterSession') {
     const valid = await counterSession.validate(db, caller, event.counterSession, event.eventId, true);
@@ -831,8 +833,8 @@ exports.main = async (event, context) => {
     }
     return { success: true };
   }
-  if (caller.role === 'counter' && action !== 'verifyVenuePassword' && action !== 'beginCounterSession' && action !== 'prepareCounterVenue') {
-    if (event.counterSession || counterSession.enforcement()) {
+  if (caller.role === 'counter' && action !== 'beginCounterSession') {
+    {
       const scopeEventId = event.eventId || null;
       const valid = await counterSession.validate(db, caller, event.counterSession, scopeEventId);
       if (!valid.success) return valid;
@@ -1477,6 +1479,8 @@ exports.main = async (event, context) => {
         await db.runTransaction(async tx => {
           const before = (await tx.collection('events').doc(id).get()).data;
           if (!before) throw new Error('Event not found');
+          await assignment.validateAssignee(tx, eventData.counterStaffId);
+          await assignment.validateSchedule(tx, db, eventData, id);
           const after = { ...before, ...eventData, _id: id };
           const diff = activityHistory.changes(before, after);
           await tx.collection('events').doc(id).update({ data: { ...eventData, updatedAt: db.serverDate() } });
@@ -1486,6 +1490,8 @@ exports.main = async (event, context) => {
         return { success: true, id };
       } else {
         return await db.runTransaction(async tx => {
+          await assignment.validateAssignee(tx, eventData.counterStaffId);
+          await assignment.validateSchedule(tx, db, eventData);
           const res = await tx.collection('events').add({ data: {
             ...eventData, status: 'active', createdAt: db.serverDate(), updatedAt: db.serverDate()
           } });
@@ -1590,7 +1596,7 @@ exports.main = async (event, context) => {
   // member, enforced by the getCallerStaff gate above). Returns only id + name;
   // never echoes the password back to the client.
   if (action === 'verifyVenuePassword') {
-    if (counterSession.enforcement()) return counterSession.result('COUNTER_SESSION_INVALID', 'Session expired');
+    return counterSession.result('EVENT_UNASSIGNED', 'Use your assigned event');
     try {
       const { password } = event;
       const code = (password || '').trim();

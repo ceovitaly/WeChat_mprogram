@@ -218,7 +218,7 @@ Page({
       wx.showToast({ title: 'Saved!', icon: 'success' })
       if (!editingId) {
         // Show issued credentials once; never seed them into the public roster.
-        this._showIssuedCredentials(payload.name, res.password)
+        this._showIssuedCredentials(tempRole === 'counter' ? payload.phone : payload.name, res.password, tempRole)
         this._fetchStaff()
       }
     } catch (err) {
@@ -230,9 +230,11 @@ Page({
     }
   },
 
-  _showIssuedCredentials(name, password) {
+  _showIssuedCredentials(name, password, role) {
     if (!password) return
-    const credentials = `Login: ${name}\nPassword: ${password}`
+    const credentials = role === 'counter'
+      ? `Phone: ${name}\nOne-time code (24h): ${password}`
+      : `Login: ${name}\nPassword: ${password}`
     wx.showModal({
       title: 'Counter created',
       content: credentials,

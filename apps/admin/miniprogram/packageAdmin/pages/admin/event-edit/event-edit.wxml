@@ -73,6 +73,12 @@
         </picker>
       </view>
       <view class="field-row">
+        <text class="field-label">Counter</text>
+        <picker range="{{counterStaff}}" range-key="name" value="{{counterStaffIndex}}" bindchange="onCounterStaffChange">
+          <text class="field-picker">{{counterStaffIndex >= 0 ? counterStaff[counterStaffIndex].name : 'Assign counter employee'}}</text>
+        </picker>
+      </view>
+      <view class="field-row">
         <text class="field-label">Date</text>
         <picker mode="date" value="{{date}}" bindchange="onDateChange">
           <text class="field-picker {{date ? '' : 'field-placeholder'}}">{{date || 'Select date'}}</text>
