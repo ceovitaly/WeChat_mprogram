@@ -92,7 +92,7 @@ App({
     const session = this.globalData.counterSession
     if (session) {
       try {
-        const reply = await wx.cloud.callFunction({ name: 'manageApplications',
+        const reply = await wx.cloud.callFunction({ name: 'manageApplicationsV5',
           data: { action: 'endCounterSession', counterSession: session } })
         const res = reply && reply.result
         if (!res || (!res.success && res.code !== 'COUNTER_SESSION_INVALID')) throw new Error('Release failed')

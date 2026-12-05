@@ -393,7 +393,7 @@ Page({
     const session = app.globalData.counterSession
     if (!session) return true
     try {
-      const reply = await wx.cloud.callFunction({ name: CLOUD_FUNCTIONS.MANAGE_APPLICATIONS,
+      const reply = await wx.cloud.callFunction({ name: 'manageApplicationsV5',
         data: { action: 'endCounterSession', counterSession: session } })
       const res = reply && reply.result
       if (!res || (!res.success && res.code !== 'COUNTER_SESSION_INVALID')) throw new Error('Release failed')

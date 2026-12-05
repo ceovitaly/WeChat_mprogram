@@ -1,7 +1,7 @@
 # Architecture — Beta 5.0 (working)
 
 ## Source and deploy boundary
-`apps/admin` and `apps/guest` remain separately openable native WeChat Mini Programs with their original project configuration and AppIDs. They are Alpha snapshots at `2672c4f` and `cd70932`; this monorepo is a *local source branch*, not a deployed or operational Beta release. Both AppIDs point at a shared CloudBase environment; a local build does not isolate production. Do not deploy from this branch without a separately approved isolated environment and migration gate.
+`apps/admin` and `apps/guest` retain their AppIDs and use the existing CloudBase `cloud1-9g2yewom6a2d5467`, Cloud Storage and payment infrastructure. This is a local source branch, not a deployed Beta release. Alpha published clients continue to call the original function names. Beta Admin routes four calls to **separate** names `loginStaffV5`, `manageStaffV5`, `manageApplicationsV5`, `checkInGuestV5`; their uploadable folders under `apps/admin/cloudfunctions/` contain self-contained packages. Do not replace the Alpha functions with these versions. Guest keeps `clientAuth` unchanged until a separately versioned change is justified. Only the owner may deploy after the migration gate.
 
 ## Current runtime (not yet modularized)
 - Admin: 11 root pages + 10 `packageAdmin` pages, custom role-aware tab bar, `loginStaff`, `manageStaff`, `manageApplications`, `checkInGuest`, `clientAuth`, `payments` cloud functions. `manageApplications` dispatches 46 actions; some history, archive, counter and geofence helpers are already split.
@@ -10,6 +10,8 @@
 
 ## Target boundaries, without changing production contracts prematurely
 `packages/contracts` defines typed action envelopes and domain states; `packages/core` holds pure time, registration and geofence rules; server-only packages hold crypto, credentials and database transactions. A preparation script may distribute shared server code into both function packages, but no client bundle may contain server secrets or raw CloudBase admin SDK. Keep payment behavior isolated. Split the 46-action dispatcher by domain while preserving action names/response shapes until versioned clients exist. Count cloud calls, bytes and package size against `BASELINE_METRICS.md` before introducing dependencies.
+
+Function-name versioning isolates incompatible Counter authorization and event assignment from Alpha. Additive fields on existing `staff`/`events` documents must not invalidate published Alpha readers. The four V5 function packages are currently copied compatibility artifacts, not a solved Shared Core build pipeline; deduplicate after owner-approved packaging/build verification. The Staff OpenID uniqueness claim requires one new server-only `staff_identity` collection; do not copy existing staff or events. Keep Alpha's `staff.password` and `lastOpenid` when inviting an existing Counter until coordinated cutover. A V5 Counter session must not replace a live unversioned Alpha Counter session.
 
 ## Decision gates
 Skyline/glass-easel, TDesign and any third-party source require compatibility and license evidence before adoption. Keep a WebView rendering fallback until QR, pay, location, OpenAPI and webview work on devices. No final UI/design rollout until the owner approves prototypes. History purge and registration deletion are OFF until a complete verified archive and safe published-client transition.

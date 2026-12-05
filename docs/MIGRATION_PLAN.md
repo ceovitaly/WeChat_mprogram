@@ -1,12 +1,24 @@
-# Beta 5 migration gate
+# Beta 5 migration — shared CloudBase, owner-operated
 
-1. Keep original Beta and dated external snapshot; snapshot lacks inaccessible cloud-sync placeholders. Preserve Alpha source SHAs in `PROGRESS.md`. Do not modify Alpha or its remote branches.
-2. Inventory every Alpha UI/API/collection action and map it to a Beta module with an executable acceptance case. No removed behavior without owner approval.
-3. Implement pure typed contracts and small domain boundaries behind unchanged cloud action names. Keep published Alpha clients compatible with the **shared** CloudBase environment. Do not mix JS build output or server secrets into mini-program packages.
-4. Check third-party licenses and size costs before copying/installing code. Confirm native WeChat capabilities on devices; retain WebView fallback for unsupported Skyline features.
-5. A separate owner-approved CloudBase test environment is needed before any cloud deployment or destructive migration. The existing AppIDs point at a shared environment; folder separation is **not** cloud isolation.
-6. Prepare non-destructive schema/index migrations, rollback instructions, role/privacy permissions and full regression/concurrency tests. Do not execute builds/tests/Preview/cloud operations until authorized.
-7. Release sequence after approval: deploy backward-compatible server functions and rules in an isolated environment; test; publish Guest/Admin clients in coordinated order; monitor; only then discuss opt-in history purge and registration migration. Payment changes require separate authorization.
-8. Rollback: restore Git branch and previously published app versions; restore server functions from owner-held verified artifacts. Git backup alone does not roll back cloud database changes. Never enable purge until archive recovery has been rehearsed.
+Target: existing `cloud1-9g2yewom6a2d5467`, existing AppIDs/OpenIDs, collections, Storage and payment infrastructure. No isolated environment, data duplication or destructive backfill. This plan is **not approval to deploy**. Alpha clients and old function names must remain operational throughout coexistence.
 
-Gate status: **blocked** by incomplete backup, incomplete action-level mapping, absent test execution, absent isolated cloud environment and owner decisions on production/privacy/design. Safe source-only work can continue.
+## Gate 0 — before touching cloud
+1. Owner records the currently deployed function names/versions/configuration, collection permissions/indexes, app versions, Cloud Storage access and verified database/export recovery points. Preserve secret values in owner's vault, not in this repo. The source-only original Beta backup is partial and is not a database rollback.
+2. Review Alpha/Beta action compatibility, collection fields and current staff phone/OpenID collisions. Confirm no live Counter shift is interrupted. Approve build/tests/device checks separately; reconcile every failing case before cloud change.
+3. Confirm `staff_identity` is required for the deterministic one-OpenID claim; it stores only a hashed OpenID document ID and staff reference, not a second staff record. Obtain explicit owner approval for its creation, server-only permissions and any missing indexes. Review `staff(phone)`, `staff(lastOpenid)`, `events(counterStaffId,date)` against existing indexes; do not blindly recreate them.
+
+## Expand (additive, no Alpha replacement)
+4. Owner creates `staff_identity` with server-only permissions in the existing environment. Do **not** prefill staff or events. Historical documents without V5 fields remain valid Alpha records. No registration/order/report/Storage migration.
+5. After approved builds and checks, owner installs four **new names** from the matching folders in `apps/admin/cloudfunctions/`: `loginStaffV5`, `manageStaffV5`, `manageApplicationsV5`, `checkInGuestV5`. Upload dependencies as required by those folders. Leave old `loginStaff`, `manageStaff`, `manageApplications`, `checkInGuest`, `clientAuth`, `payments` and callbacks untouched. Verify V5 functions exist and original functions' versions are unchanged before proceeding. Purge remains OFF.
+6. Owner validates only bounded, non-destructive V5 operations on approved accounts. Check Alpha login, Guest registration/Wallet, QR, Counter shift, reports and payment path with published Alpha clients. Stop at any regression; do not publish Beta client.
+
+## Staff and event transition
+7. For existing Counter staff, reconcile normalized phone and one-to-one OpenID before issuing a V5 invitation. V5 reset of an existing Counter must not clear the Alpha password or OpenID. A claim with a different OpenID from an existing Alpha binding is rejected pending owner-mediated handover. Never auto-merge staff accounts or change historical `workedEventIds`.
+8. Owner assigns `counterStaffId` to relevant upcoming events via the V5 Admin editor after reviewing overlapping shifts. Historical events and financial/registration snapshots stay unchanged. Legacy events without an assignment remain Alpha-readable; V5 Counter refuses them. Existing venue password/session stays for published Alpha. A live Alpha shift is never replaced by V5's session. Schedule migration outside an active shift.
+   **Coexistence limit:** unchanged Alpha server code may still replace a V5 session when the same staff/OpenID re-enters using an old client; V5 cannot prevent that without modifying the Alpha function. Do not run both Counter clients for one staff/venue concurrently. Treat simultaneous-use support as unverified, not guaranteed compatibility.
+9. Owner publishes the V5 Admin client only after the new functions and assignments are verified; it calls only V5 names for changed APIs. Guest V5 uses the unchanged `clientAuth`/payments contracts until a separate versioned server path is accepted. Track old-client compatibility, failure codes, CloudBase reads/latency and storage cost against measured baseline.
+
+## Rollback and contract
+10. On V5 fault, owner rolls Admin client back to its prior published version and disables/removes **only** the four V5 function names after ensuring no V5 sessions remain. Original Alpha functions and data remain. Leave additive fields and `staff_identity` intact during immediate rollback; deleting them can erase valid bindings. Restore data only from the owner's verified cloud export if corruption occurred; Git revert cannot restore the database. Do not delete reports/history/registrations or enable archive purge. A later cleanup requires separate approval and old-client retirement.
+
+Status: source-only compatibility boundary prepared; no cloud writes, build, tests or device verification. Shared Core TypeScript packaging, exact action-level compatibility and Alpha/V5 coexistence still need verification before owner deployment.

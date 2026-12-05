@@ -1,4 +1,7 @@
 const callFunction = async (name, data = {}) => {
+  // Keep the published Alpha function names intact in the shared environment.
+  const target = ['manageApplications', 'manageStaff', 'loginStaff', 'checkInGuest'].includes(name)
+    ? name + 'V5' : name
   const app = getApp()
   const session = app && app.globalData && app.globalData.counterSession
   const payload = session && (name === 'manageApplications' || name === 'checkInGuest' || name === 'manageStaff')
@@ -6,7 +9,7 @@ const callFunction = async (name, data = {}) => {
   // One silent retry after 500ms: a transient network blip must not surface
   // as "Load failed". Safe for mutations too — this app's writes collapse
   // duplicates (deterministic ids / idempotent patches).
-  const invoke = () => wx.cloud.callFunction({ name, data: payload })
+  const invoke = () => wx.cloud.callFunction({ name: target, data: payload })
   try {
     const res = await invoke().catch(() =>
       new Promise((resolve, reject) =>
