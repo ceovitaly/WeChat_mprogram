@@ -110,7 +110,7 @@ exports.main = async (event, context) => {
   // GET ALL STAFF
   if (action === 'getAll') {
     try {
-      if (caller.role === 'counter' && (event.counterSession || process.env.COUNTER_SESSION_ENFORCEMENT === 'ENFORCED') &&
+      if (caller.role === 'counter' &&
           !(await counterSession.valid(db, caller, event.counterSession))) {
         return { success: false, code: 'COUNTER_SESSION_INVALID', message: 'Session expired' };
       }
