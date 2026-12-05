@@ -5,6 +5,7 @@ const counterSession = require('./counterSession');
 const activityHistory = require('./activityHistory');
 const activityArchive = require('./activityArchive');
 const geofence = require('./geofence');
+const { scanCollection } = require('./collectionScan');
 const { createToken: createCheckinToken } = require('./checkinTokens');
 
 // ─── Door check-in tokens ───────────────────────────────────────────────────
@@ -46,26 +47,7 @@ const regFinancialProjection = () => {
   return projection;
 };
 
-// Deterministic full-collection scan used by the one-shot hygiene actions:
-// ordered by _id so page boundaries are stable, and never silently capped —
-// the old `.limit(1000)` reads treated everything past the first page as
-// absent (see cleanupOrphanRegistrations).
-const SCAN_BATCH = 1000;
-const SCAN_MAX = 1000000;
-async function scanCollection(db, name, projection, onRow) {
-  let total = 0;
-  for (let offset = 0; offset < SCAN_MAX; offset += SCAN_BATCH) {
-    const res = await db.collection(name).field(projection)
-      .orderBy('_id', 'asc').skip(offset).limit(SCAN_BATCH).get();
-    if (!res || !Array.isArray(res.data)) throw new Error('Incomplete ' + name + ' scan');
-    const rows = res.data;
-    rows.forEach(onRow);
-    total += rows.length;
-    if (rows.length < SCAN_BATCH) break;
-    if (offset + SCAN_BATCH >= SCAN_MAX) throw new Error('Incomplete ' + name + ' scan');
-  }
-  return total;
-}
+// Maintenance scans use the bounded _id cursor in collectionScan.js.
 
 
 async function getCallerStaff(db) {

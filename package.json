@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build:contracts": "tsc -p packages/contracts/tsconfig.json",
+    "build:core": "tsc -p packages/core/tsconfig.json",
     "test:contracts": "node --test tests/registration-contract.test.mjs"
   },
   "devDependencies": {

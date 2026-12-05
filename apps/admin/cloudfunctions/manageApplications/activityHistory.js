@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { ended } = require('./counterSession');
 const HISTORY = 'counter_session_history';
+const EVENTS = 'events';
 const id = () => crypto.randomBytes(16).toString('hex');
 const safe = value => typeof value === 'string' ? value.slice(0, 160) : value;
 const BUSINESS = ['title', 'date', 'startTime', 'endTime', 'venueId', 'venueName', 'partyCapacity',

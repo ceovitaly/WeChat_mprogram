@@ -10,12 +10,16 @@
 - Guest registration responses with an unknown policy code now fail closed in both entry screens; no false success UI for date/unavailable codes.
 - Removed 32 unreferenced quickstart image assets from each isolated v5 app after static filename-reference inspection (1,198,971 bytes per app). No original Alpha/Beta assets changed. This does not prove packaged-size savings until a build is permitted.
 - Beta-only archive purge defaults OFF; archived events with retained live history no longer reprocess on every timer or Report 3 download. This does not resolve the archive's cursor/version/concurrency risks; do not activate purge.
+- Local commit `b15ed3c` preserves the first migration safeguards and documentation; no remote push.
+- Added `packages/core` with typed, pure Staff/Event assignment decision and allowlisted diagnostics (not yet wired into server or clients). The existing TypeScript registration contract remains in `packages/contracts`; builds are pending permission.
+- Extracted bounded `_id`-cursor maintenance scan into `manageApplications/collectionScan.js` in place of offset/skip scanning. Hygiene actions remain dry-run only. Fixed missing `EVENTS` collection constant in activity-history append of late corrections. No cloud deployment.
 
 ## Next
 - Finish feature inventory, API/data contracts and baseline measurement before changing business logic.
 - Confirm third-party licenses and size impact before adopting packages.
 - Implement compatible, small domain modules and their unexecuted tests. No tests/builds/Preview/cloud operations without owner approval.
 - Source cleanup and archive purge remain disabled until a separately verified migration plan and owner approval.
+- Assignment persistence, staff identity binding, server integration and UI are not yet implemented. Static review cannot prove scan consistency under concurrent writes; no destructive path is enabled.
 
 ## Phase acceptance
 Preparation requires readable backup of all files (currently blocked by cloud-sync placeholders), complete provenance and preserved configuration. Feature audit requires every Alpha page/action mapped to a Beta module and verification criterion. No phase is labelled complete merely because files were copied.
