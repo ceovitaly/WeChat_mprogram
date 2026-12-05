@@ -7,4 +7,6 @@
 **/*.p12
 **/*.pfx
 **/dist/
+**/cloudfunctions/*/core/
+**/cloudfunctions/*V5/core/
 **/.DS_Store

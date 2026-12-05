@@ -37,3 +37,16 @@ All entries have a shared verification criterion: deny wrong roles/IDs, preserve
 | Guest OpenID entry | `apps/guest/cloudfunctions/login/` | KEEP | no collection |
 
 Current client direct database reads/writes are part of the feature, not proof of permission safety: Guest `guests`, `registrations`, `events`; Admin pages also use cloud calls. The action contracts and per-action input/outputs require a follow-up source-based matrix in `API_CONTRACTS.md`. No report here asserts tests passed.
+
+## Beta 5 additions (versioned, Alpha-compatible)
+
+| Function | Where | Notes |
+|---|---|---|
+| V5 function-name versioning | `apps/admin/cloudfunctions/{loginStaff,manageStaff,manageApplications,checkInGuest}V5/`, routed by `utils/request.js` | Original Alpha names untouched in the shared environment |
+| Invitation login, auto-login | `loginStaffV5` actions `claimInvitation`, `auto` | Phone + one-time 24h code, OpenID binding in `staff_identity` |
+| Event assignment | `manageApplicationsV5`: `getAssignedEvent`, `saveEvent` assignee/overlap checks; `assignment.js` | Counter Workspace opens the assigned event without venue password |
+| Unified event clock | `packages/core/src/eventTime.ts` → packaged `core/` in each V5 function; Admin client `utils/format.js` mirrors it | Shanghai wall-clock, overnight close, 06:00 business day |
+| Unified diagnostics | `manageApplicationsV5/errors.js` (`exposed`/`safeError`) | Raw exception text no longer reaches clients |
+| Normalized phone search | `getGuestsPage` in `manageApplicationsV5` | Digits-only trailing-11 matching |
+
+Registry status: all Alpha rows above remain KEEP/REUSE; no Alpha feature removed in V5. `prepareCounterVenue` and `verifyVenuePassword` are disabled **only** for V5 Counter callers (superseded by assignment); published Alpha clients keep using the original functions.

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2Night Glass — прототипы экранов</title>
+<style>
+  :root {
+    --page:#F5F5F7; --container:#FFFFFF; --glass:rgba(255,255,255,.62); --glass-border:rgba(0,0,0,.08);
+    --text:#111114; --text2:#6B6B76; --brand:#111114; --on-brand:#FFFFFF;
+    --ok:#1FA971; --warn:#E8A23D; --err:#E34D59;
+    --r-chip:8px; --r-input:12px; --r-card:16px; --r-sheet:24px;
+    --shadow:0 8px 32px rgba(0,0,0,.10);
+    color-scheme: light;
+  }
+  [data-theme="dark"] {
+    --page:#0B0B0F; --container:#16161C; --glass:rgba(22,22,28,.55); --glass-border:rgba(255,255,255,.12);
+    --text:#F2F2F5; --text2:#9B9BA6; --brand:#F2F2F5; --on-brand:#111114;
+    --ok:#35C08A; --warn:#F0B35C; --err:#F26B76;
+    --shadow:0 8px 32px rgba(0,0,0,.55);
+    color-scheme: dark;
+  }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--page); color:var(--text); font:14px/1.45 -apple-system,"PingFang SC","Helvetica Neue",sans-serif; padding:20px; }
+  .top { display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin-bottom:20px; }
+  .top h1 { font-size:20px; font-weight:600; }
+  .top p { color:var(--text2); }
+  .toggle { margin-left:auto; border:1px solid var(--glass-border); background:var(--glass); backdrop-filter:blur(18px);
+    border-radius:999px; padding:8px 16px; color:var(--text); cursor:pointer; font-size:13px; }
+  .screens { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:20px; }
+  .phone { background:var(--page); border:1px solid var(--glass-border); border-radius:28px; overflow:hidden;
+    box-shadow:var(--shadow); max-width:360px; }
+  .phone h2 { font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--text2);
+    padding:14px 18px 6px; }
+  /* glass header */
+  .gbar { position:sticky; top:0; background:var(--glass); backdrop-filter:blur(18px);
+    border-bottom:1px solid var(--glass-border); padding:14px 18px; display:flex; align-items:center; gap:10px; }
+  .gbar .title { font-size:17px; font-weight:600; }
+  .gbar .sub { font-size:12px; color:var(--text2); }
+  .gbar .spacer { margin-left:auto; }
+  .chip { border-radius:var(--r-chip); padding:3px 10px; font-size:12px; font-weight:600;
+    background:color-mix(in srgb,var(--ok) 14%,transparent); color:var(--ok); }
+  .chip.warn { background:color-mix(in srgb,var(--warn) 16%,transparent); color:var(--warn); }
+  .body { padding:14px 16px 22px; display:grid; gap:12px; }
+  /* cards */
+  .card { background:var(--container); border-radius:var(--r-card); padding:14px; border:1px solid var(--glass-border); }
+  .card .row { display:flex; align-items:center; gap:8px; }
+  .card .name { font-size:15px; font-weight:600; }
+  .card .meta { font-size:12px; color:var(--text2); margin-top:2px; }
+  .count { margin-left:auto; text-align:right; }
+  .count b { font-size:18px; color:var(--ok); display:block; line-height:1.1; }
+  .count span { font-size:11px; color:var(--text2); }
+  /* buttons */
+  .btn { border-radius:var(--r-input); background:var(--brand); color:var(--on-brand); text-align:center;
+    padding:12px; font-weight:600; font-size:14px; }
+  .btn.ghost { background:transparent; border:1px solid var(--glass-border); color:var(--text); }
+  /* arrival strip */
+  .strip { border-radius:var(--r-card); padding:12px 14px; display:flex; align-items:center; gap:10px;
+    background:color-mix(in srgb,var(--ok) 12%,var(--container)); border:1px solid var(--glass-border); font-size:13px; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--ok); }
+  .hero { border-radius:var(--r-sheet); padding:18px; background:linear-gradient(135deg,var(--container),color-mix(in srgb,var(--brand) 8%,var(--container)));
+    border:1px solid var(--glass-border); }
+  .hero .et { font-size:20px; font-weight:700; letter-spacing:-.01em; }
+  .hero .es { font-size:12px; color:var(--text2); margin-top:4px; }
+  /* guest rows */
+  .g { display:flex; align-items:center; gap:10px; padding:10px 4px; border-bottom:1px solid var(--glass-border); font-size:13px; }
+  .g:last-child { border-bottom:0; }
+  .g .st { margin-left:auto; font-size:11px; font-weight:600; }
+  .g .in { color:var(--ok); } .g .out { color:var(--text2); }
+  .sect { font-size:11px; font-weight:600; color:var(--text2); text-transform:uppercase; letter-spacing:.06em; }
+  /* feed */
+  .cover { height:150px; border-radius:var(--r-card); background:linear-gradient(160deg,#2A2A35,#101018); position:relative; overflow:hidden; }
+  [data-theme="dark"] .cover { outline:1px solid var(--glass-border); }
+  .cover .ct { position:absolute; left:14px; bottom:12px; color:#fff; }
+  .cover .ct b { font-size:17px; display:block; }
+  .cover .ct span { font-size:12px; opacity:.75; }
+  .dates { display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; }
+  .dates .d { min-width:52px; text-align:center; border-radius:var(--r-chip); padding:8px 4px; border:1px solid var(--glass-border); }
+  .dates .d.on { background:var(--brand); color:var(--on-brand); border-color:transparent; }
+  .dates .d b { display:block; font-size:16px; }
+  .dates .d span { font-size:11px; color:var(--text2); }
+  .dates .d.on span { color:inherit; opacity:.7; }
+  .fab { position:sticky; bottom:12px; margin-left:auto; width:48px; height:48px; border-radius:50%;
+    background:var(--brand); color:var(--on-brand); display:grid; place-items:center; font-size:22px; box-shadow:var(--shadow); }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <h1>2Night Glass — прототипы v0.1</h1>
+      <p>Admin · Counter · Guest. Токены `--td-*`, стеклянные только шапки/шторки. Не утверждено.</p>
+    </div>
+    <button class="toggle" onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'':'dark'">Light / Dark</button>
+  </div>
+
+  <div class="screens">
+    <!-- ADMIN · CALENDAR -->
+    <div class="phone">
+      <h2>Admin · Calendar</h2>
+      <div class="gbar">
+        <span class="title">Calendar</span>
+        <span class="sub">Пт, 5 дек · бизнес-день</span>
+        <span class="spacer"></span><span class="chip">2 события</span>
+      </div>
+      <div class="body">
+        <div class="card">
+          <div class="row"><span class="name">Le Baron Friday</span><span class="chip">Anna · Counter</span></div>
+          <div class="meta">22:00 — 04:00 · Le Baron</div>
+          <div class="row" style="margin-top:10px">
+            <span class="meta">Entered / Total</span>
+            <div class="count"><b>184</b><span>из 320</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="row"><span class="name">Secret Room</span><span class="chip warn">Counter не назначен</span></div>
+          <div class="meta">23:00 — 05:00 · Studio</div>
+          <div class="row" style="margin-top:10px">
+            <span class="meta">Entered / Total</span>
+            <div class="count"><b>0</b><span>из 150</span></div>
+          </div>
+        </div>
+        <div class="btn ghost">History →</div>
+        <div class="fab">+</div>
+      </div>
+    </div>
+
+    <!-- COUNTER · WORKSPACE -->
+    <div class="phone">
+      <h2>Counter · Workspace</h2>
+      <div class="gbar">
+        <span class="title">Le Baron</span>
+        <span class="sub">смена до 04:00</span>
+        <span class="spacer"></span><span class="chip">Shift live</span>
+      </div>
+      <div class="body">
+        <div class="hero">
+          <div class="et">Le Baron Friday</div>
+          <div class="es">Пт 5 дек · 22:00 — 04:00 · назначено вам</div>
+        </div>
+        <div class="strip"><span class="dot"></span>Arrival confirmed · geofence 32 m из 150 м</div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:4px">
+            <span class="sect">Arrived · 184</span><span class="sect" style="color:var(--text2)">Waiting · 136</span>
+          </div>
+          <div class="g"><span>Lena W.</span><span class="st in">In · 23:12</span></div>
+          <div class="g"><span>Marco D.</span><span class="st in">In · 23:15</span></div>
+          <div class="g"><span>Yuki T.</span><span class="st out">—</span></div>
+          <div class="g"><span>Pavel S.</span><span class="st out">—</span></div>
+        </div>
+        <div class="btn">Scan QR</div>
+      </div>
+    </div>
+
+    <!-- GUEST · FEED -->
+    <div class="phone">
+      <h2>Guest · Feed</h2>
+      <div class="gbar">
+        <span class="title">The List</span>
+        <span class="spacer"></span><span class="sub">Wallet →</span>
+      </div>
+      <div class="body">
+        <div class="dates">
+          <div class="d"><b>4</b><span>Чт</span></div>
+          <div class="d on"><b>5</b><span>Пт</span></div>
+          <div class="d"><b>6</b><span>Сб</span></div>
+          <div class="d"><b>7</b><span>Вс</span></div>
+        </div>
+        <div class="cover">
+          <div class="ct"><b>Le Baron Friday</b><span>Free until 23:00 · 84 из 320</span></div>
+        </div>
+        <div class="card">
+          <div class="row"><span class="name">Secret Room</span><span class="chip warn">Paid</span></div>
+          <div class="meta">Сб 6 дек · 23:00 · Studio</div>
+        </div>
+        <div class="btn ghost">My tickets</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
