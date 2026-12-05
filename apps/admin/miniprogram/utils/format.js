@@ -56,19 +56,14 @@ const businessToday = (now) => {
     String(d.getDate()).padStart(2, '0')
 }
 
-// An event is over when the admin closed it, or when its end time has passed.
-// Mirrors the packaged Shared Core event clock: Shanghai wall-clock, an
-// endTime before noon belongs to the following morning. Fails open: a
-// malformed date/time counts as NOT ended, so a bad record stays visible rather
-// than silently vanishing. Never throws.
+// Shared Core event clock (packaged into utils/core). Admin fails OPEN on a
+// malformed schedule — a bad record stays visible instead of vanishing.
+const { eventHasEnded } = require('./core/eventTime')
 const hasEnded = (event, now) => {
   const e = event || {}
   if (e.isClosed || e.deleting || e.status === 'cancelled') return true
   if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date || '') || !/^\d{2}:\d{2}$/.test(e.endTime || '')) return false
-  const [h, min] = String(e.endTime).split(':').map(Number)
-  if (h > 23 || min > 59) return false
-  const endMs = Date.parse(e.date + 'T00:00:00+08:00') + (h * 60 + min) * 60000 + (h < 12 ? 86400000 : 0)
-  return (now || Date.now()) >= endMs
+  return eventHasEnded(e, now)
 }
 
 module.exports = {

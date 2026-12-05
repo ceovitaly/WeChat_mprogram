@@ -7,6 +7,7 @@ const activityArchive = require('./activityArchive');
 const geofence = require('./geofence');
 const { scanCollection } = require('./collectionScan');
 const { eventRange, eventHasEnded } = require('./core/eventTime');
+const { phoneKey } = require('./core/phoneKey');
 const assignment = require('./assignment');
 const { exposed, safeError } = require('./errors');
 const { createToken: createCheckinToken } = require('./checkinTokens');
@@ -1946,6 +1947,34 @@ exports.main = async (event, context) => {
         await db.collection('registrations').doc(f._id).update({ data: { guestName: f.name } });
       }
       return { success: true, patched: fixes.length };
+    } catch (e) {
+      return safeError(e);
+    }
+  }
+
+  // BACKFILL PHONE KEYS — guests.phoneKey is the indexed, international-safe
+  // identity clientAuth's phoneLookup matches on; rows written before it
+  // existed carry no key. Cursor scan (no skip/offset), dry-run unless
+  // apply === true, and each write re-checks that the key is still absent.
+  // The owner creates the guests(phoneKey) index separately; nothing is
+  // deleted and no other field is touched.
+  if (action === 'backfillPhoneKeys') {
+    try {
+      const fixes = [];
+      await scanCollection(db, 'guests', { phone: true, phoneKey: true }, row => {
+        if (row.phoneKey !== undefined) return;
+        const key = phoneKey(row.phone);
+        if (key) fixes.push({ _id: row._id, key });
+      });
+      if (event.apply !== true) return { success: true, dryRun: true, fixableCount: fixes.length };
+      let patched = 0;
+      for (const f of fixes) {
+        const changed = await db.collection('guests')
+          .where({ _id: f._id, phoneKey: db.command.exists(false) })
+          .update({ data: { phoneKey: f.key } });
+        patched += (changed.stats && changed.stats.updated) || 0;
+      }
+      return { success: true, patched, candidates: fixes.length };
     } catch (e) {
       return safeError(e);
     }

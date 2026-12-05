@@ -317,8 +317,12 @@ Page({
         if (!openid) throw new Error('no openid')
 
         const db = cloud.database();
+        // Indexed phone identity (same key the server matches on) — written
+        // alongside the display phone so lookups never scan the collection.
+        const { phoneKey } = require('../../utils/core/phoneKey');
         const profileData = {
           phone: this.data.phone,
+          phoneKey: phoneKey(this.data.phone),
           nickName,
           promoCode,
           promoterId: this.data.verifiedPromoterId,

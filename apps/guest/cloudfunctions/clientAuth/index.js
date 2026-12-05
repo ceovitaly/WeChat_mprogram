@@ -7,6 +7,8 @@ const { switchFreeRegistration } = require('./switchFreeRegistration');
 const { eventHasFinished } = require('./freeRegistrationPolicy');
 const geofence = require('./geofence');
 const guestGeofence = require('./guestGeofence');
+const { phoneTakenByOther } = require('./phoneLookup');
+const { eventRange, eventHasEnded } = require('./core/eventTime');
 
 // ─── Door check-in tokens ───────────────────────────────────────────────────
 // Validator side of manageApplications' issueCheckinToken — see the design
@@ -29,47 +31,8 @@ function shanghaiHHMM() {
   return p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
 }
 
-// Same normalization as the admin app's phone matcher (utils/phoneMatch.js):
-// digits only, collapsed to the last 11 so a "+86" prefix on one side and a
-// bare local number on the other still match.
-function normalizePhone(phone) {
-  const digits = String(phone || '').replace(/\D/g, '');
-  return digits.length > 11 ? digits.slice(-11) : digits;
-}
-
 // One phone number = one account — BUT the caller's own record always wins.
-// Returns every guest doc whose phone normalizes to the same key; the caller
-// decides "taken" as: no match belongs to me AND at least one exists. This
-// keeps a duplicate doc (same number on two accounts from the old race days,
-// or a leftover unnamed record) from locking the real owner out of his own
-// number, while still blocking strangers from typing in someone else's.
-// Paginated — a single .get() is hard-capped server-side.
-async function findPhoneMatches(phone) {
-  const key = normalizePhone(phone);
-  if (!key) return [];
-  const matches = [];
-  const BATCH = 1000;
-  for (let offset = 0; offset < 50000; offset += BATCH) {
-    const res = await db.collection('guests')
-      .field({ _openid: true, phone: true })
-      .skip(offset)
-      .limit(BATCH)
-      .get();
-    const docs = res.data || [];
-    docs.forEach(g => {
-      if (normalizePhone(g.phone) === key) matches.push(g);
-    });
-    if (docs.length < BATCH) break;
-  }
-  return matches;
-}
-
-// True when the phone is claimed by an account OTHER than the caller.
-async function phoneTakenByOther(phone, callerOpenid) {
-  const matches = await findPhoneMatches(phone);
-  if (matches.length === 0) return false;
-  return !matches.some(m => m._openid === callerOpenid);
-}
+// See phoneLookup.js: an indexed equality query, never a collection scan.
 
 async function getPhoneNumber(code, wxContext) {
   try {
@@ -136,7 +99,7 @@ exports.main = async (event, context) => {
       // Already registered under a DIFFERENT account? Report it — the client
       // blocks the signup instead of silently creating a second profile. The
       // caller's own record never counts as taken (see phoneTakenByOther).
-      if (await phoneTakenByOther(phone, openid)) {
+      if (await phoneTakenByOther(db, phone, openid)) {
         return { success: true, phone, taken: true };
       }
 
@@ -151,7 +114,7 @@ exports.main = async (event, context) => {
       if (!rawPhone) {
         return { success: false, message: 'No phone provided' };
       }
-      const taken = await phoneTakenByOther(rawPhone, openid);
+      const taken = await phoneTakenByOther(db, rawPhone, openid);
       return { success: true, taken };
     }
 
@@ -161,32 +124,18 @@ exports.main = async (event, context) => {
     // the guest UI (SOLD OUT rows); submitRegistration is the single write
     // path for free registrations (the old direct client write is retired).
     //
-    // Night rule shared with everywhere else: a time before noon belongs to
-    // the morning AFTER the event's date (a 22:00→04:00 night).
-    const nightDeadline = (eventDoc, timeStr) => {
-      try {
-        const [y, m, d] = String(eventDoc.date || '').split('-').map(Number);
-        const [h, min] = String(timeStr).split(':').map(Number);
-        if (!y || isNaN(h)) return null;
-        const dt = new Date(y, m - 1, d, h, min || 0, 0, 0);
-        if (h < 12) dt.setDate(dt.getDate() + 1);
-        return dt;
-      } catch (e) { return null; }
-    };
-
-    const eventEnded = (eventDoc) => {
-      if (!eventDoc || eventDoc.isClosed) return true;
-      const dl = nightDeadline(eventDoc, eventDoc.endTime);
-      return !!(dl && Date.now() > dl.getTime());
-    };
+    // Single event clock (core/eventTime): a time before noon belongs to the
+    // morning AFTER the event's date. Malformed schedules fail closed here —
+    // no tickets are offered for an unparseable event window.
+    const eventEnded = (eventDoc) => eventHasEnded(eventDoc, Date.now());
 
     // Free-entry state: closed by the admin's "free until" time OR by the
     // free tickets limit — whichever happens first (user's locked decision).
     const freeEntryState = async (eventDoc) => {
       if (eventDoc.hasFreeEntry === false) return { available: false, reason: 'unavailable' };
       if (eventDoc.freeUntil) {
-        const dl = nightDeadline(eventDoc, eventDoc.freeUntil);
-        if (dl && Date.now() > dl.getTime()) return { available: false, reason: 'time' };
+        const range = eventRange({ date: eventDoc.date, endTime: eventDoc.freeUntil });
+        if (range && Date.now() >= range.end) return { available: false, reason: 'time' };
       }
       const limit = Number(eventDoc.freeTicketsLimit) || 0;
       if (limit > 0) {
