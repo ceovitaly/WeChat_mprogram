@@ -523,7 +523,11 @@ async function serveActivityReport(eventId, request) {
   let archive = await activityArchive.archivedEventRows(cloud, db, eventId);
   const liveCount = await db.collection(activityArchive.HISTORY).where({ eventId }).count();
   if (!liveCount || typeof liveCount.total !== 'number') return { success: false, message: 'Activity archive unavailable', code: 'ARCHIVE_READ_FAILED' };
-  if (archive.record && archive.ready && (liveCount.total > 0 || request.refresh === true)) {
+  const archivedEvent = archive.record && archive.ready
+    ? (await db.collection('events').doc(eventId).get()).data : null;
+  if (archive.record && archive.ready &&
+      (request.refresh === true || archivedEvent && archivedEvent.activityArchived === false ||
+       activityArchive.PURGE_ENABLED && liveCount.total > 0)) {
     await refreshActivityReport(eventId);
     archive = await activityArchive.archivedEventRows(cloud, db, eventId);
   }
@@ -554,7 +558,7 @@ const ACTIVITY_REPORT_CHUNK = 384 * 1024;
 async function serveActivityReportFile(eventId, request) {
   if (!activityArchive.validEventId(eventId)) return { success: false, message: 'Forbidden' };
   if (!request.offset) {
-    const refreshed = await serveActivityReport(eventId, { refresh: true });
+    const refreshed = await serveActivityReport(eventId, { refresh: false });
     if (!refreshed.success) return refreshed;
   }
   const archive = await activityArchive.archivedEventRows(cloud, db, eventId);

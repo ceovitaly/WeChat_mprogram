@@ -34,7 +34,7 @@ const FILE_CACHE_TTL_MS = 10 * 60 * 1000;
 const VENUE_ARCHIVE_MAX_EVENTS = 15;
 const VENUE_ARCHIVE_MAX_ROWS = 15000;
 // Server-owned switch (function env): 'off' = archive + verify but never delete.
-const PURGE_ENABLED = String(process.env.ACTIVITY_HISTORY_PURGE || 'on').trim().toLowerCase() !== 'off';
+const PURGE_ENABLED = String(process.env.ACTIVITY_HISTORY_PURGE || 'off').trim().toLowerCase() === 'on';
 
 // Content-addressed ⇒ an instance-local cache can never serve stale data.
 const PART_CACHE = new Map();           // 'fileID:sha256' → rows
@@ -397,7 +397,7 @@ async function archiveEvent(cloud, db, eventId) {
     remaining = pending.total;
     const _ = db.command;
     await db.collection(EVENTS).where({ _id: eventId, 'activityArchiveLock.id': lock.id }).update({ data: {
-      activityArchived: remaining === 0, activityArchivedAt: db.serverDate(), activityParts: record.parts.length,
+      activityArchived: !PURGE_ENABLED || remaining === 0, activityArchivedAt: db.serverDate(), activityParts: record.parts.length,
       activityPurged: record.purged, activityLiveRows: remaining, updatedAt: db.serverDate() } });
     return { ok: true, record, purged, remaining, added, live: live.length, purgeEnabled: PURGE_ENABLED };
   } finally {

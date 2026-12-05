@@ -1,0 +1,12 @@
+{
+  "name": "2night-beta-5",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:contracts": "tsc -p packages/contracts/tsconfig.json",
+    "test:contracts": "node --test tests/registration-contract.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "6.0.2"
+  }
+}
