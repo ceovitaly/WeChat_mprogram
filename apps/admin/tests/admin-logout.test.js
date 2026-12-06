@@ -41,3 +41,34 @@ test('explicit Admin logout suppresses auto-login until a real sign-in', () => {
   assert.equal(auth.wasExplicitlyLoggedOut(), false)
   assert.equal(auth.getStoredUser()._id, 'admin-1')
 })
+
+test('a late automatic login response cannot undo explicit logout', async () => {
+  const storage = new Map()
+  const wx = {
+    getStorageSync: key => storage.get(key),
+    setStorageSync: (key, value) => storage.set(key, value),
+    removeStorageSync: key => storage.delete(key)
+  }
+  const authModule = { exports: {} }
+  vm.runInNewContext(fs.readFileSync(path.join(mini, 'utils/auth.js'), 'utf8'), {
+    wx, module: authModule, require: id => id === './constants'
+      ? { STORAGE_KEYS: { STAFF_USER: 'staffUser' }, ROLES: { ADMIN: 'admin', COUNTER: 'counter' } }
+      : { invalidateAll() {} }
+  })
+  const auth = authModule.exports
+  let resolveAuto
+  let page
+  const app = { globalData: { isLogged: false } }
+  vm.runInNewContext(fs.readFileSync(path.join(mini, 'pages/register/register.js'), 'utf8'), {
+    wx, getApp: () => app, Page: config => { page = config },
+    require: id => id.endsWith('utils/auth') ? auth
+      : id.endsWith('utils/request') ? { callFunction: () => new Promise(resolve => { resolveAuto = resolve }) }
+        : { CLOUD_FUNCTIONS: { LOGIN_STAFF: 'loginStaffV5' } }
+  })
+  const pending = page.tryAutoLogin()
+  auth.markExplicitLogout()
+  resolveAuto({ success: true, data: { _id: 'admin-1', role: 'admin' } })
+  await pending
+  assert.equal(app.globalData.isLogged, false)
+  assert.equal(auth.getStoredUser(), null)
+})

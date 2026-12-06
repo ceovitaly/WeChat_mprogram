@@ -17,7 +17,7 @@ Page({
   async tryAutoLogin() {
     try {
       const result = await callFunction(CLOUD_FUNCTIONS.LOGIN_STAFF, { action: 'auto' })
-      if (result && result.success && !app.globalData.isLogged) this.finishLogin(result.data)
+      if (result && result.success && !app.globalData.isLogged && !wasExplicitlyLoggedOut()) this.finishLogin(result.data)
     } catch (_) { /* Keep the invitation form available during an outage. */ }
   },
 
