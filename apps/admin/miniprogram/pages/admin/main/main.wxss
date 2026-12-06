@@ -14,12 +14,15 @@
 .section {
   padding: 24rpx 24rpx 0;
 }
+.section-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20rpx; }
 
 /* One card with hairline-divided rows — same visual language as the Team
    page's Manage list. */
 .menu-card {
-  background: var(--bg-card);
-  border-radius: 20rpx;
+  background: var(--td-glass-soft-bg, var(--bg-card));
+  border: 1rpx solid var(--td-glass-soft-border, var(--border));
+  border-radius: 28rpx;
+  box-shadow: var(--td-shadow-2, 0 12rpx 40rpx rgba(0,0,0,.08));
   overflow: hidden;
 }
 
