@@ -24,13 +24,15 @@
 - Feature registry re-checked: no Alpha feature removed; V5 additions table added. `prepareCounterVenue`/`verifyVenuePassword` disabled only for V5 Counter callers.
 - Design System 2Night Glass: tokens (`--td-*`, TDesign-compatible names) and three screen prototypes (Admin Calendar, Counter Workspace, Guest Feed) in `design/prototype-glass.html`; TDesign (MIT) approved for targeted form/dialog/picker reuse, nothing installed. Awaiting owner approval; no app page restyled.
 - Source size comparison added to BASELINE_METRICS: client images 1,198,971 → 0 bytes per app; client source Admin 420,170 / Guest 313,707 bytes; whole-app Admin grew ~342 KB from temporary V5 server duplication. Packaged-size claims require an authorized build.
+- Owner permitted local build/tests only. `npm run build:core` copied CommonJS into five function folders and two client folders. `test:core` 5/5, `test:contracts` 3/3, archive mock 3/3 (after fixing integrity audit to bypass caches), Guest local tests 26/26 (test mocks/copy expectations updated). No live CloudBase access. Archive has cursor reads and revision guard on existing reports; purge OFF. **Not proven safe for concurrent source writes**: `_id` pagination is not a consistent snapshot; first-record `set()` and expiring lock require further race proof. Do not deploy/purge based on these mock tests.
+- Static deleted-image scan: no literal `images/` references in app sources; `quickstart` remains only in project metadata and an unused helper script. Runtime cloud image IDs cannot be proven locally.
 
 ## Next
-- Finish feature inventory, API/data contracts and baseline measurement before changing business logic.
+- Finish action-level FEATURE_REGISTRY acceptance matrix and verify on devices; copied source is not proof of functional parity.
 - Confirm third-party licenses and size impact before adopting packages.
-- Implement compatible, small domain modules and their unexecuted tests. No tests/builds/Preview/cloud operations without owner approval.
+- Continue mock-only race/regression tests. Builds and tests permitted; Preview/cloud operations remain prohibited.
 - Source cleanup and archive purge remain disabled until a separately verified migration plan and owner approval.
-- TypeScript Shared Core is not yet bundled into runtime; its assignment policy currently has a separately packaged JS server implementation. Runtime parity and concurrency remain unverified without build/tests.
+- Generated Shared Core is present locally but must be included in a reproducible owner-run deployment package; device parity and concurrency remain unverified.
 - Before any owner-approved rollout in the existing environment: verified backup, server-only `staff_identity` uniqueness-claim collection, existing index review, duplicate staff phone/OpenID review, explicit assignments for legacy upcoming events and full cross-version/function/device checks. Do not deploy automatically.
 
 ## Phase acceptance

@@ -35,8 +35,8 @@ test('pages share one loading component and empty states provide Main actions', 
   assert.match(wallet, /<loading-state/)
   assert.match(profile, /<loading-state/)
   assert.match(feed, /bindtap="showFeedFromEmpty"[\s\S]*?>View Main</)
-  assert.equal((wallet.match(/bindtap="goToFeed"/g) || []).length, 2)
-  assert.equal((wallet.match(/>Explore Main</g) || []).length, 2)
+  assert.equal((wallet.match(/bindtap="goToFeed"/g) || []).length, 1)
+  assert.equal((wallet.match(/>View Main</g) || []).length, 1)
   assert.doesNotMatch(feed + wallet, />[^<]*Feed[^<]*</)
 })
 
