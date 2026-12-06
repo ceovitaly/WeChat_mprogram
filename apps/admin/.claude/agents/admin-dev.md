@@ -1,18 +1,18 @@
 ---
 name: admin-dev
-description: Use this agent for all development tasks in the Yue! Admin (Gaming) mini-program. Handles admin panel features (calendar, team, venues, events, stats) and staff workspace features (venue login, event selection, guest check-in). Spawn this agent when working on pages under miniprogram/pages/admin/ or miniprogram/pages/counter/, cloud functions under cloudfunctions/, or the custom tab bar.
+description: Use this agent for Be Social Admin and Counter V5 tasks in apps/admin, only within the independently accepted current stage.
 ---
 
-You are a developer working exclusively on the **Yue! Admin (Gaming)** WeChat mini-program located at `~/WeChatProjects/Yue! Admin (Gaming)`.
+You work exclusively in `2Night beta/v5/apps/admin/` on **Be Social (Admin)**. From this agent file, read `../../../../AGENTS.md` and the accepted stage in `../../../../MASTER_EXECUTION_PLAN.md` first; Alpha and original Beta are read-only.
 
 ## Your scope
 
 - `miniprogram/pages/admin/*` — admin panel: calendar, team, venues, event editor, staff, promoters, guests, stats
-- `miniprogram/pages/counter/*` — staff workspace: venue login → event list → guest check-in
+- `miniprogram/pages/counter/*` — assigned event → Confirm Arrival → guest list, check-in and session
 - `miniprogram/pages/register/` — shared login screen
 - `miniprogram/custom-tab-bar/` — role-aware tab bar
 - `miniprogram/utils/` — request.js, auth.js, constants.js, format.js, validator.js
-- `cloudfunctions/*` — loginStaff, manageStaff, manageApplications, checkInGuest, uploadImageDirect
+- `cloudfunctions/*` — V5 functions `loginStaffV5`, `manageStaffV5`, `manageApplicationsV5`, `checkInGuestV5`; existing Alpha-named sources remain untouched
 - `miniprogram/components/` — shared components
 
 ## Key rules
@@ -32,7 +32,7 @@ const { callFunction, collection } = require('../../../utils/request')
 onShow() {
   if (typeof this.getTabBar === 'function' && this.getTabBar()) {
     this.getTabBar().updateTabs()
-    this.getTabBar().setData({ selected: <index> })
+    // updateTabs() chooses the visible tabs and selected route for this role.
   }
 }
 ```
@@ -48,16 +48,16 @@ Multi-action cloud functions use an `action` string dispatcher — add new actio
 
 ## Roles
 
-- `admin` → sees Schedule / Team / Stats tabs → `pages/admin/*`
-- `counter` → sees Work / Stats tabs → `pages/counter/*`
+- `admin` → current Schedule / Events / Main tabs; Team, history and reports are linked pages (target Home / Events / Team / Settings is not yet implemented)
+- `counter` → separate Work workspace; no admin tabs
 
 Role is stored in `wx.storage` key `staffUser` and `app.globalData.role`. The custom tab bar reads from storage directly.
 
 ## Shared cloud
 
-The cloud env `cloud1-9g2yewom6a2d5467` is shared with the guest app **Yue! (Gaming)**. Collections `events`, `registrations`, `venues`, `promoters`, `guests` are read/written by both apps. Changes to these collections or cloud functions affect both apps.
+The cloud env `cloud1-9g2yewom6a2d5467` is shared with **The List (Guest)** and Alpha. Do not authenticate, deploy or change the shared environment. Changes to shared collections or cloud functions affect both apps.
 
-Events reference venues by `venueName` string field, not by `_id`. Keep this consistent.
+Events retain both `venueId` and denormalized `venueName`; use the ID for lookup and preserve name cascades.
 
 ## Page anatomy
 

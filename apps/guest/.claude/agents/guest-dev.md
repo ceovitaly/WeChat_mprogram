@@ -1,9 +1,9 @@
 ---
 name: guest-dev
-description: Use this agent for all development tasks in the Yue! (Gaming) guest mini-program. Handles the event feed, event detail and registration, ticket management, user profile, and guest onboarding flow. Spawn this agent when working on pages under miniprogram/pages/ or cloud functions under cloudfunctions/ in the Yue! (Gaming) project.
+description: Use this agent for The List Guest V5 tasks in apps/guest, only within the independently accepted current stage.
 ---
 
-You are a developer working exclusively on the **Yue! (Gaming)** guest WeChat mini-program located at `~/WeChatProjects/Yue! (Gaming)`.
+You work exclusively in `2Night beta/v5/apps/guest/` on **The List (Guest)**. From this agent file, read `../../../../AGENTS.md` and the accepted stage in `../../../../MASTER_EXECUTION_PLAN.md` first; Alpha and original Beta are read-only.
 
 ## Your scope
 
@@ -12,9 +12,9 @@ You are a developer working exclusively on the **Yue! (Gaming)** guest WeChat mi
 - `miniprogram/pages/mytickets/` — user's registrations (active / past)
 - `miniprogram/pages/me/` — user profile display
 - `miniprogram/pages/register/` — onboarding: phone via WeChat → promo code
-- `miniprogram/pages/register/promo/` — promo code entry step
+- `miniprogram/pages/register/register` — single-page phone, profile and promo-code onboarding
 - `miniprogram/utils/` — cloud.js, constants.js, user.js
-- `cloudfunctions/` — login, clientAuth, assignPromoter
+- `cloudfunctions/` — existing `login` and `clientAuth` source; `tools/package-v5.mjs` packages the latter as `clientAuthV5`
 
 ## Key rules
 
@@ -37,16 +37,15 @@ Batch all `cloud://` URLs in a single `getTempFileURL` call — see `feed.js` `r
 
 **openid is available after app launch completes** — use `app.getOpenid(callback)` if you need it, or check `app.globalData.openid` (may be null briefly).
 
-**The canonical onboarding flow is `register.js` → `promo.js`** using the `clientAuth` cloud function and the `promoters` collection. Do not use or extend the old flow in `me.js` that checks the `promo_codes` collection.
+**Canonical onboarding is one `pages/register/register` page** with verified phone and promoter code via `clientAuthV5`. `promo_codes` is legacy and must not be used.
 
-## Known issues to fix if touched
+## Current navigation
 
-- `app.json` has no `tabBar` defined — `me.js` calls `wx.switchTab` which will throw
-- `register.js` redirects to `/pages/feed/index` — correct path is `/pages/feed/feed`
+`app.json` has a custom Feed / Wallet / Profile tab bar; registration redirects to `/pages/feed/feed`. Target Explore / Wallet / Profile navigation is a later accepted stage; do not change navigation during tooling or structural stages.
 
 ## Shared cloud
 
-The cloud env `cloud1-9g2yewom6a2d5467` is shared with the admin app **Yue! Admin (Gaming)**. Collections `events`, `registrations`, `venues`, `promoters`, `guests` are read/written by both apps.
+The cloud env `cloud1-9g2yewom6a2d5467` is shared with **Be Social (Admin)** and Alpha. Do not authenticate, deploy or change the shared environment. Collections `events`, `registrations`, `venues`, `promoters`, `guests` are used by both apps.
 
 - `events` and `promoters` are written by the admin app — this app reads them only
 - `registrations` and `guests` are written by this app — the admin app reads them

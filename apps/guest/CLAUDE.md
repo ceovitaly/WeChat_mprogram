@@ -8,7 +8,7 @@ Guest-facing WeChat Mini Program for events, registration, tickets, profile and 
 - Guest AppID: `wxc016d0b6d4c61048`
 - Shared cloud resource AppID: `wxb3ff00281bf0dca9`
 - Cloud environment: `cloud1-9g2yewom6a2d5467`
-- No build step; run through WeChat DevTools.
+- The native client is opened in WeChat DevTools; V5 Shared Core and offline function bundles use root scripts. Do not upload or deploy without owner approval.
 
 ## Mandatory cloud access rule
 
@@ -46,7 +46,7 @@ There is no separate `pages/register/promo` page and no active `assignPromoter` 
 - `legal`: privacy and terms
 - `webview`: external payment/content fallback
 
-The app intentionally has no native tab bar. Use `navigateTo`, `navigateBack` or `reLaunch`, never `wx.switchTab`.
+The current app has a custom Feed / Wallet / Profile tab bar. Use `switchTab` for registered tab pages; use `navigateTo`, `navigateBack` or `reLaunch` for non-tab routes. Explore / Wallet / Profile is a later-stage target, not the current implementation.
 
 ## Images and payments
 

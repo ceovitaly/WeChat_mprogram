@@ -8,7 +8,7 @@ Admin and staff-facing WeChat Mini Program for The List ecosystem.
 - Cloud functions: `cloudfunctions/`
 - AppID: `wxb3ff00281bf0dca9`
 - Cloud environment: `cloud1-9g2yewom6a2d5467`
-- No build step; run and upload through WeChat DevTools.
+- The native client is opened in WeChat DevTools; V5 Shared Core and offline function bundles use the root `build:core`, `build:contracts` and `tools/package-v5.mjs` scripts. Do not upload or deploy without owner approval.
 
 ## Roles and navigation
 
@@ -21,7 +21,7 @@ Every tab page must synchronize `miniprogram/custom-tab-bar/` from `onShow`.
 
 ## Authentication
 
-`pages/register/register` calls `loginStaff`. The session is stored under `staffUser` and restored by `miniprogram/app.js`.
+`pages/register/register` routes authentication to `loginStaffV5` through the V5 request adapter. The session is stored under `staffUser`; explicit Logout blocks immediate automatic re-login.
 
 Staff passwords are stored as scrypt hashes. `loginStaff` accepts legacy plaintext records only to migrate them after a successful login. Roster APIs and UI must never return or display stored passwords. A generated password is shown once when an account is created; editing with an empty password keeps the current password.
 
