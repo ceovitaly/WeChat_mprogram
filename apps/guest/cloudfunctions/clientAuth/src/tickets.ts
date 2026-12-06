@@ -46,25 +46,18 @@ export async function getTicketAvailability({ event }: RequestContext): Promise<
   const free = eventEnded(eventDoc)
     ? { available: false, reason: 'ended' }
     : await freeEntryState(eventDoc);
-  // One names-only scan feeds every paid ticket's sold-out flag.
-  const soldByTicket: Record<string, number> = {};
-  const soldRes = await db.collection('registrations')
-    .where({ eventId, paid: true })
-    .field({ ticketId: true })
-    .limit(1000)
-    .get();
-  (soldRes.data || []).forEach(r => {
-    if (r.ticketId) soldByTicket[r.ticketId] = (soldByTicket[r.ticketId] || 0) + 1;
-  });
-  const tickets: Array<{ id: string; soldOut: boolean }> = [];
   const list = Array.isArray(eventDoc.paidPackages) ? eventDoc.paidPackages : [];
   const tlist = Array.isArray(eventDoc.tickets) ? eventDoc.tickets : [];
-  tlist.concat(list).forEach(t => {
-    if (!t || !t.id) return;
-    const quantity = Number(t.quantity) || 0;
-    if (quantity <= 0) return; // unlimited — never sold out
-    tickets.push({ id: t.id, soldOut: (soldByTicket[t.id] || 0) >= quantity });
-  });
+  // Count only bounded ticket IDs, not an arbitrary first 1000 registrations.
+  // This avoids transferring every paid row and remains exact after 1000 sales.
+  const limited = tlist.concat(list).filter(t => t && t.id && Number(t.quantity) > 0);
+  const ids = [...new Set(limited.map(t => t.id))];
+  const counts = await Promise.all(ids.map(ticketId => db.collection('registrations')
+    .where({ eventId, paid: true, ticketId }).count()));
+  const soldByTicket = new Map(ids.map((id, i) => [id, counts[i].total || 0]));
+  const tickets: Array<{ id: string; soldOut: boolean }> = limited.map(t => ({
+    id: t.id, soldOut: (soldByTicket.get(t.id) || 0) >= Number(t.quantity)
+  }));
   return { success: true, free, tickets };
 }
 
