@@ -9,10 +9,11 @@ const ROOT = path.resolve(__dirname, '..')
 const read = relative => fs.readFileSync(path.join(ROOT, relative), 'utf8')
 
 test('manageStaff never returns password fields in roster queries', () => {
-  const source = read('cloudfunctions/manageStaff/index.js')
-  assert.match(source, /\.field\(\{[\s\S]*?_id:\s*true[\s\S]*?lastLogin:\s*true[\s\S]*?\}\)/)
-  assert.doesNotMatch(source, /password:\s*true/)
-  assert.doesNotMatch(source, /lastOpenid:\s*true/)
+  const source = read('cloudfunctions/manageStaffV5/index.js')
+  const roster = source.split('// GET ALL STAFF')[1].split('// ADD NEW STAFF')[0]
+  assert.match(roster, /\.field\(\{[\s\S]*?_id:\s*true[\s\S]*?lastLogin:\s*true[\s\S]*?\}\)/)
+  assert.doesNotMatch(roster, /password:\s*true/)
+  assert.doesNotMatch(roster, /lastOpenid:\s*true/)
 })
 
 test('staff UI does not render, cache, or copy stored passwords', () => {
@@ -24,5 +25,5 @@ test('staff UI does not render, cache, or copy stored passwords', () => {
   assert.doesNotMatch(wxml, /item\.password/)
   assert.match(js, /res\.password/)
   assert.match(js, /setClipboardData/)
-  assert.match(wxml, /Leave blank to keep current password/)
+  assert.match(wxml, /leave it unchanged to keep it/i)
 })

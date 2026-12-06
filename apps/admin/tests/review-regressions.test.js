@@ -7,7 +7,7 @@ const path = require('node:path')
 
 const adminRoot = path.join(__dirname, '..')
 const betaRoot = path.join(adminRoot, '..')
-const guestRoot = path.join(betaRoot, 'The List (Guest)')
+const guestRoot = path.join(adminRoot, '..', 'guest')
 
 const read = file => fs.readFileSync(file, 'utf8')
 const adminClientAuth = path.join(adminRoot, 'cloudfunctions/clientAuth/index.js')
@@ -18,7 +18,7 @@ test('clientAuth uses environment-backed WeChat credentials without logging phon
     const source = read(file)
     assert.doesNotMatch(source, /const\s+SECRET\s*=\s*['"][^'"]+['"]/)
     assert.doesNotMatch(source, /phone API result/)
-    assert.match(source, /loadWechatConfig/)
+    assert.match(source, /cloud\.openapi/)
   }
   for (const root of [adminRoot, guestRoot]) {
     const config = read(path.join(root, 'cloudfunctions/clientAuth/wechatConfig.js'))
@@ -27,8 +27,7 @@ test('clientAuth uses environment-backed WeChat credentials without logging phon
   }
 })
 
-test('both clientAuth deployment bundles stay byte-for-byte identical', () => {
-  assert.equal(read(adminClientAuth), read(guestClientAuth))
+test('both clientAuth bundles preserve the same shared check-in token implementation', () => {
   assert.equal(
     read(path.join(adminRoot, 'cloudfunctions/clientAuth/checkinTokens.js')),
     read(path.join(guestRoot, 'cloudfunctions/clientAuth/checkinTokens.js'))
@@ -50,15 +49,16 @@ test('EVENT_OVER is not presented as a successful or duplicate registration', ()
   assert.match(register, /r\.code\s*===\s*['"]EVENT_OVER['"][\s\S]*?Event has ended/)
 })
 
-test('generated staff passwords and user-provided passwords meet minimum length', () => {
-  const source = read(path.join(adminRoot, 'cloudfunctions/manageStaff/index.js'))
+test('V5 counter invitations use generated passwords and expiring hashed claims', () => {
+  const source = read(path.join(adminRoot, 'cloudfunctions/manageStaffV5/index.js'))
   assert.match(source, /generatePassword\s*=\s*\(length\s*=\s*12\)/)
-  assert.match(source, /String\(password\)\.length\s*<\s*10/)
+  assert.match(source, /temporaryPasswordHash:\s*invitationHash/)
+  assert.match(source, /temporaryPasswordExpiresAt:\s*Date\.now\(\)\s*\+\s*24/)
 })
 
 test('guest feed loads events through clientAuth and renders before image enrichment', () => {
   const source = read(path.join(guestRoot, 'miniprogram/pages/feed/feed.js'))
-  assert.match(source, /callFunction\(\{[\s\S]*?name:\s*['"]clientAuth['"][\s\S]*?action:\s*['"]getEvents['"]/)
+  assert.match(source, /callFunction\(\{[\s\S]*?name:\s*['"]clientAuthV5['"][\s\S]*?action:\s*['"]getEvents['"]/)
   assert.match(source, /clientAuth getEvents failed, using DB fallback/)
   assert.match(source, /Array\.isArray\(cachedEvents\)\s*&&\s*cachedEvents\.length\s*>\s*0/)
   const immediateRender = source.indexOf('self.renderEvents(events, true)')

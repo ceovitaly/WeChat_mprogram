@@ -9,7 +9,7 @@ const ROOT = path.resolve(__dirname, '..')
 const modules = [
   ['manageApplications', require('../cloudfunctions/manageApplications/checkinTokens')],
   ['admin clientAuth', require('../cloudfunctions/clientAuth/checkinTokens')],
-  ['guest clientAuth', require('../../The List (Guest)/cloudfunctions/clientAuth/checkinTokens')]
+  ['guest clientAuth', require('../../guest/cloudfunctions/clientAuth/checkinTokens')]
 ]
 const ENV = { CHECKIN_SECRET: 'test-only-secret-that-is-longer-than-32-bytes' }
 
@@ -36,7 +36,7 @@ test('production sources do not contain a hardcoded check-in secret', () => {
   const files = [
     'cloudfunctions/manageApplications/index.js',
     'cloudfunctions/clientAuth/index.js',
-    '../The List (Guest)/cloudfunctions/clientAuth/index.js'
+    '../guest/cloudfunctions/clientAuth/index.js'
   ]
   for (const relative of files) {
     const source = fs.readFileSync(path.join(ROOT, relative), 'utf8')
