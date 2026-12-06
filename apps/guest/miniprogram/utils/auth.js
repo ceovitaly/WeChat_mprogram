@@ -11,6 +11,10 @@
 //
 // The `loggedOut` flag is set only by logout() and cleared ONLY by
 // completeSignIn() (i.e. only on a successful sign-in — never on read).
+// It is held in storage AND in app.globalData: the explicit logout must hold
+// for the rest of the session even when the storage write is unavailable
+// (quota, LOCAL MOCK PREVIEW), otherwise the next getAuth() would re-find the
+// existing guest record and sign the user straight back in.
 
 const app = getApp()
 
@@ -19,8 +23,10 @@ const app = getApp()
 //   authCallbacks — queue of waiters while one resolution is in flight
 //   authGen       — generation counter; bumped by invalidateAuth() so a
 //                   stale in-flight resolution can't overwrite a newer state
+//   loggedOut     — in-memory mirror of the storage flag (see logout)
 
 function isLoggedOut() {
+  if (app.globalData.loggedOut) return true
   try {
     return wx.getStorageSync('loggedOut') === '1'
   } catch (e) {
@@ -60,6 +66,10 @@ function getAuth(callback) {
   const gen = gd.authGen || 0
 
   const finish = (profile, memoize) => {
+    // logout()/completeSignIn() bumped the generation while this lookup was in
+    // flight: its result is stale. Never hand out a profile fetched before an
+    // explicit logout — answer with the current state instead.
+    if ((gd.authGen || 0) !== gen) profile = isLoggedOut() ? null : (gd.userInfo || null)
     if (memoize && (gd.authGen || 0) === gen && gd.authState === undefined) {
       gd.authState = profile
     }
@@ -101,18 +111,28 @@ function invalidateAuth() {
 
 // Explicit logout. Stays in force until completeSignIn().
 function logout() {
+  const gd = app.globalData
   try { wx.removeStorageSync('userInfo') } catch (e) {}
   try { wx.removeStorageSync('pendingEventId') } catch (e) {}
   try { wx.setStorageSync('loggedOut', '1') } catch (e) {}
-  app.globalData.userInfo = null
+  gd.loggedOut = true
+  gd.userInfo = null
   invalidateAuth()
+  // Anonymous for the rest of the session: do not re-resolve the guest record.
+  gd.authState = null
+  // Waiters of an in-flight resolution must not get the pre-logout profile.
+  const cbs = gd.authCallbacks || []
+  gd.authCallbacks = null
+  cbs.forEach(cb => cb(null))
 }
 
 // Successful sign-in (or profile refresh for an already-signed-in user).
 // `profile` must be the full guest doc from the DB (with _id/_openid).
 // This is the ONLY place the loggedOut flag is cleared.
 function completeSignIn(profile) {
-  app.globalData.userInfo = profile
+  const gd = app.globalData
+  gd.loggedOut = false
+  gd.userInfo = profile
   try { wx.setStorageSync('userInfo', profile) } catch (e) {}
   try { wx.removeStorageSync('loggedOut') } catch (e) {}
   invalidateAuth()

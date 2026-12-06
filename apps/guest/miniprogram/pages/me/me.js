@@ -203,10 +203,12 @@ Page({
       success: (res) => {
         if (res.confirm) {
           auth.logout();
+          this.setData({ userInfo: null, isAnonymous: true });
           tabDots.updateProfileDot(null);
           tabDots.updateWalletDot(false);
           // Land on the feed (the app's anonymous-friendly home) rather
           // than register, which would immediately re-prompt for sign-in.
+          app.globalData.guestTopTab = 'feed';
           wx.reLaunch({ url: '/pages/feed/feed' });
         }
       }
