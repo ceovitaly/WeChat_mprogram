@@ -15,6 +15,8 @@ for (const app of ['admin', 'guest']) {
     assert.match(source, /^\/\/ LOCAL MOCK PREVIEW ONLY:[^\n]*\nrequire\('\.\/preview\.local'\)\(wx\)/)
     require(`../apps/${app}/miniprogram/preview.local.js`)(wx)
     assert.deepEqual((await wx.cloud.database().collection('registrations').where({}).get()).data, [])
+    assert.equal((await wx.cloud.database().collection('guests').where({ _openid: 'preview-guest' }).get()).data[0]._id, 'preview-guest')
+    assert.equal(wx.getStorageSync('staffUser').role, 'admin')
     await assert.rejects(wx.cloud.database().collection('registrations').add({ data: {} }), /blocked/)
     await assert.rejects(new wx.cloud.Cloud({}).database().collection('guests').doc('x').update({ data: {} }), /blocked/)
     await assert.rejects(wx.cloud.callFunction({ name: 'payments', data: {} }), /blocked/)
