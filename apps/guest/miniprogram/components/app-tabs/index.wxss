@@ -1,3 +1,7 @@
+/* 2Night Glass header (docs/DESIGN_SYSTEM.md): translucent fill + blur
+   with a 1px glass edge instead of the old opaque bar. An ambient brand
+   glow (::before) sits behind the translucent segmented row so the glass
+   has something to refract; the row itself is lifted above it. */
 .app-tabs-nav {
   position: relative;
   flex-shrink: 0;
@@ -5,8 +9,21 @@
   padding-left: 24rpx;
   padding-right: 24rpx;
   padding-bottom: 12rpx;
-  background: var(--bg-elevated);
+  background: var(--glass-bg, rgba(255, 255, 255, 0.62));
+  backdrop-filter: blur(var(--glass-blur, 18px));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 18px));
   transition: box-shadow 0.25s ease;
+}
+
+.app-tabs-nav::before {
+  content: '';
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  top: -40rpx;
+  height: 220rpx;
+  background: radial-gradient(ellipse at 50% 0%, var(--accent-glow, rgba(255, 107, 53, 0.16)) 0%, rgba(255, 107, 53, 0) 70%);
+  pointer-events: none;
 }
 
 .app-tabs-nav::after {
@@ -16,19 +33,31 @@
   right: 24rpx;
   bottom: 0;
   height: 1rpx;
-  background: var(--border);
+  background: var(--glass-border, rgba(0, 0, 0, 0.08));
 }
 
 .app-tabs-nav--scrolled {
-  box-shadow: 0 12rpx 32rpx rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-glass, 0 8px 32px rgba(0, 0, 0, 0.10));
+}
+
+/* Opaque fallback: mandatory when the WebView cannot blur */
+@supports not (backdrop-filter: blur(1px)) {
+  .app-tabs-nav { background: var(--bg-elevated, #fff); }
 }
 
 .app-tabs-row {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: stretch;
-  border: 1rpx solid var(--border);
+  border: 1rpx solid var(--glass-border, rgba(0, 0, 0, 0.08));
   border-radius: 999rpx;
   overflow: hidden;
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.55);
+}
+
+@media (prefers-color-scheme: dark) {
+  .app-tabs-row { box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.06); }
 }
 
 .app-tab {
@@ -48,11 +77,11 @@
   top: 20%;
   bottom: 20%;
   width: 1rpx;
-  background: var(--border);
+  background: var(--glass-border, rgba(0, 0, 0, 0.08));
 }
 
 .app-tab--active {
-  background: rgba(255, 107, 53, 0.12);
+  background: var(--accent-soft, rgba(255, 107, 53, 0.12));
 }
 
 .app-tab--pressed {

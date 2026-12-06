@@ -10,11 +10,13 @@ page {
   flex-direction: column;
 }
 
-/* Tabs */
+/* Tabs — 2Night Glass header strip directly under the glass top nav */
 .tabs {
   position: relative;
   display: flex;
-  background: var(--bg-elevated);
+  background: var(--glass-bg, rgba(255, 255, 255, 0.62));
+  backdrop-filter: blur(var(--glass-blur, 18px));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 18px));
   padding: 0 32rpx;
   flex-shrink: 0;
 }
@@ -26,7 +28,10 @@ page {
   right: 32rpx;
   bottom: 0;
   height: 0.5px;
-  background: var(--border);
+  background: var(--glass-border, rgba(0, 0, 0, 0.08));
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .tabs { background: var(--bg-elevated); }
 }
 
 .tab {
@@ -130,7 +135,9 @@ page {
 
 .ticket-card {
   background: var(--bg-elevated);
-  border-radius: 24rpx;
+  border-radius: 28rpx;
+  border: 1rpx solid var(--glass-border, rgba(0, 0, 0, 0.08));
+  box-shadow: var(--shadow-glass, 0 8px 32px rgba(0, 0, 0, 0.10));
   padding: 32rpx;
   display: flex;
   justify-content: space-between;
@@ -348,13 +355,21 @@ page {
 
 .td-window {
   width: 100%;
-  background: var(--bg-elevated);
-  border-radius: 24rpx;
+  /* 2Night Glass dialog: frosted over the dimmed mask */
+  background: var(--glass-bg-strong, rgba(255, 255, 255, 0.8));
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1rpx solid var(--glass-border, rgba(0, 0, 0, 0.08));
+  border-radius: var(--radius-sheet, 48rpx);
+  box-shadow: var(--shadow-glass, 0 8px 32px rgba(0, 0, 0, 0.10));
   padding: 36rpx 32rpx;
   display: flex;
   flex-direction: column;
   gap: 24rpx;
   box-sizing: border-box;
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .td-window { background: var(--bg-elevated); }
 }
 
 .td-head {
@@ -438,7 +453,10 @@ page {
 .td-btn-text--scan {
   color: #FFFFFF;
 }
-.privacy-modal { padding: 32rpx; padding-bottom: calc(40rpx + env(safe-area-inset-bottom)); background: var(--bg-elevated); }
+.privacy-modal { padding: 32rpx; padding-bottom: calc(40rpx + env(safe-area-inset-bottom)); background: var(--glass-bg-strong, rgba(255, 255, 255, 0.8)); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border-top: 1rpx solid var(--glass-border, rgba(0, 0, 0, 0.08)); border-radius: var(--radius-sheet, 48rpx) var(--radius-sheet, 48rpx) 0 0; box-sizing: border-box; }
+@supports not (backdrop-filter: blur(1px)) {
+  .privacy-modal { background: var(--bg-elevated); }
+}
 .privacy-title { display: block; font-size: 36rpx; font-weight: 700; color: var(--text-primary); text-align: center; }
 .privacy-desc { display: block; margin: 20rpx 0; font-size: 28rpx; color: var(--text-secondary); text-align: center; }
 .privacy-btn-outline, .privacy-btn-primary { margin: 16rpx 0; border-radius: 999rpx; text-align: center; }

@@ -28,7 +28,7 @@
         <view class="profile-progress {{profileComplete ? 'profile-progress--complete' : ''}}">
           <view class="profile-progress-head">
             <text class="profile-progress-title">{{profileComplete ? 'Profile complete' : 'Complete your profile'}}</text>
-            <text class="profile-progress-count">{{profileCompletedCount}} / {{profileTotal}}</text>
+            <t-tag theme="primary" variant="light" shape="round">{{profileCompletedCount}} / {{profileTotal}}</t-tag>
           </view>
           <view class="profile-progress-track">
             <view class="profile-progress-fill" style="width:{{profileProgressPct}}%"></view>
@@ -46,7 +46,7 @@
           </view>
           <view class="info-row" wx:if="{{userInfo.promoCode}}">
             <text class="info-label">Promoter</text>
-            <text class="info-value">{{userInfo.promoCode}}</text>
+            <t-tag theme="primary" variant="light" shape="round">{{userInfo.promoCode}}</t-tag>
           </view>
 
           <view class="info-row info-row--tappable {{missingProfileFields.birthday ? 'info-row--missing' : ''}} pressable" hover-class="pressed-soft" hover-start-time="20" hover-stay-time="80">

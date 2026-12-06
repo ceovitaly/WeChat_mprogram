@@ -1,4 +1,4 @@
-<view class="page">
+<view class="page page--glass">
 
 <!-- Capsule-aligned header. Tab page — no back affordance by design. -->
 <nav-bar>
@@ -8,7 +8,7 @@
   </view>
 </nav-bar>
 
-<view class="page-toolbar">
+<view class="page-toolbar glass-soft">
   <view class="page-add-btn" bindtap="goCreateEvent">
     <text class="page-add-btn-text">+ Add</text>
   </view>
@@ -92,6 +92,7 @@
           <view class="event-cover">
             <text class="event-cover-title">{{item.title}}</text>
             <text class="event-cover-meta">{{item.venueName || 'Venue'}}{{item.startTime ? ' · ' + item.startTime : ''}}</text>
+            <t-tag wx:if="{{item.startTime}}" theme="primary" variant="light" shape="round">{{item.startTime}}</t-tag>
           </view>
         </view>
       </view>

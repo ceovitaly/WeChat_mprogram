@@ -258,7 +258,9 @@
         <text class="ticket-name">Free Entry</text>
         <text class="ticket-desc">{{isRegistered ? 'Your current ticket' : (!isRegistered && availability && !availability.available ? 'Free entry is closed' : 'Standard guest list')}}</text>
       </view>
-      <text class="ticket-price-tag free-tag">FREE</text>
+      <!-- Price/availability chips: vendored TDesign tag (tdesign/tag).
+           Tap still bubbles to the row's selectTicket/selectPackage. -->
+      <t-tag class="ticket-price-tag" size="large" theme="success" variant="light" shape="round">FREE</t-tag>
     </view>
 
     <!-- Paid tickets from tickets array -->
@@ -282,7 +284,7 @@
         <text class="ticket-name">{{item.name}}</text>
         <text class="ticket-desc" wx:if="{{item.description}}">{{item.description}}</text>
       </view>
-      <text class="ticket-price-tag paid-tag">{{soldOut[item.id] ? 'SOLD OUT' : '¥ ' + item.price}}</text>
+      <t-tag class="ticket-price-tag" size="large" theme="{{soldOut[item.id] ? 'danger' : 'primary'}}" variant="light" shape="round">{{soldOut[item.id] ? 'SOLD OUT' : '¥ ' + item.price}}</t-tag>
     </view>
 
     <!-- Paid packages / tickets: price > 0 → in-app WeChat Pay, otherwise
@@ -308,7 +310,7 @@
       <view class="ticket-left">
         <text class="ticket-name">{{item.name}}</text>
       </view>
-      <text class="ticket-price-tag paid-tag">{{soldOut[item.id] ? 'SOLD OUT' : (item.price > 0 ? '¥ ' + item.price : 'PAID')}}</text>
+      <t-tag class="ticket-price-tag" size="large" theme="{{soldOut[item.id] ? 'danger' : (item.price > 0 ? 'primary' : 'default')}}" variant="light" shape="round">{{soldOut[item.id] ? 'SOLD OUT' : (item.price > 0 ? '¥ ' + item.price : 'PAID')}}</t-tag>
     </view>
 
     <view wx:if="{{!event.isFree && (!event.tickets || event.tickets.length === 0) && (!event.paidPackages || event.paidPackages.length === 0)}}" class="no-tickets">

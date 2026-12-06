@@ -57,6 +57,7 @@
                    tap still bubbles to the card's openTicketDetail. -->
               <t-tag
                 size="medium"
+                shape="round"
                 theme="{{item.isPast ? 'default' : 'success'}}"
                 variant="light"
               >{{item.ticketKindLabel}}</t-tag>

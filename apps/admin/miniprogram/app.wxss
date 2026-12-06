@@ -57,6 +57,36 @@ page {
   --td-glass-blur: 18px;
   --td-shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.10);
   --td-shadow-1: 0 2rpx 16rpx rgba(0, 0, 0, 0.06);
+  /* Pressed brand fill for TDesign buttons (its own default is a navy #003cab) */
+  --td-brand-color-active: #0071EC;
+
+  /* ── Glass chrome stack ──────────────────────────────────────
+     Chrome (nav bar, toolbar, tab bar, sheet header) paints through these
+     two tokens. By default the fill is the OPAQUE container colour and the
+     filter is `none`; the @supports block below swaps in the translucent
+     glass fill + blur only on a WebView that really supports it, so text
+     never ends up on an un-blurred translucent fill. Both light and dark
+     resolve through --td-glass-bg-strong / --td-glass-bg, which the dark
+     block redefines. */
+  --td-glass-chrome-bg: var(--td-bg-color-container);
+  --td-glass-chrome-filter: none;
+  --td-glass-soft-bg: var(--td-bg-color-container);
+  --td-glass-soft-filter: none;
+  /* Page glow behind the glass chrome — decorative, opt-in via .page--glass */
+  --td-glass-glow-a: rgba(0, 122, 255, 0.14);
+  --td-glass-glow-b: rgba(88, 86, 214, 0.10);
+
+  /* ── TDesign bridge (vendored tdesign/, MIT — docs/THIRD_PARTY_NOTICES.md)
+     tag: the `light`/`outline` pastel fills read *-light tokens of their
+     own; point them at this theme's. Labels get the house 600 weight. */
+  --td-tag-primary-light-color: var(--td-brand-color-light);
+  --td-tag-success-light-color: var(--td-success-color-light);
+  --td-tag-warning-light-color: var(--td-warning-color-light);
+  --td-tag-danger-light-color: var(--td-error-color-light);
+  --td-tag-outline-bg-color: var(--td-bg-color-container);
+  --td-tag-small-font: 600 20rpx / 32rpx var(--td-font-family);
+  --td-tag-medium-font: 600 24rpx / 40rpx var(--td-font-family);
+  --td-tag-large-font: 600 26rpx / 40rpx var(--td-font-family);
 
   /* Shape */
   --td-radius-small: 8rpx;
@@ -134,7 +164,114 @@ page {
     --td-glass-border: rgba(255, 255, 255, 0.12);
     --td-shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.55);
     --td-shadow-1: 0 2rpx 16rpx rgba(0, 0, 0, 0.40);
+    --td-brand-color-active: #0A76E6;
+
+    /* Glass chrome stack — same names as the light block (the fills resolve
+       through the dark --td-glass-* values above). */
+    --td-glass-chrome-bg: var(--td-bg-color-container);
+    --td-glass-chrome-filter: none;
+    --td-glass-soft-bg: var(--td-bg-color-container);
+    --td-glass-soft-filter: none;
+    --td-glass-glow-a: rgba(10, 132, 255, 0.30);
+    --td-glass-glow-b: rgba(94, 92, 230, 0.20);
+
+    /* TDesign tag bridge — same names as the light block */
+    --td-tag-primary-light-color: var(--td-brand-color-light);
+    --td-tag-success-light-color: var(--td-success-color-light);
+    --td-tag-warning-light-color: var(--td-warning-color-light);
+    --td-tag-danger-light-color: var(--td-error-color-light);
+    --td-tag-outline-bg-color: var(--td-bg-color-container);
+    --td-tag-small-font: 600 20rpx / 32rpx var(--td-font-family);
+    --td-tag-medium-font: 600 24rpx / 40rpx var(--td-font-family);
+    --td-tag-large-font: 600 26rpx / 40rpx var(--td-font-family);
   }
+}
+
+/* Glass fill swap: only a runtime that really blurs gets translucency; every
+   other WebView keeps the opaque container fill declared on `page` above. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  page {
+    --td-glass-chrome-bg: var(--td-glass-bg-strong);
+    --td-glass-chrome-filter: blur(var(--td-glass-blur)) saturate(1.5);
+    --td-glass-soft-bg: var(--td-glass-bg);
+    --td-glass-soft-filter: blur(var(--td-glass-blur)) saturate(1.4);
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   GLASS SURFACES (2Night Glass — docs/DESIGN_SYSTEM.md)
+
+   .page--glass  root view opt-in: paints the glow the chrome blurs.
+   .glass       text-bearing chrome: pinned nav bar, toolbar, tab bar,
+                sheet header. Fill + filter come from the chrome tokens.
+   .glass-soft  decorative chrome only (badge strips) — never body text.
+   .surface     opaque card: container fill + glass hairline + level-1
+                shadow. Lists scroll on .surface, never on glass — no
+                backdrop-filter over long content (native-performance rule).
+   ══════════════════════════════════════════════════════════════ */
+
+.page.page--glass {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(58% 46% at 10% -4%, var(--td-glass-glow-a) 0%, rgba(0, 0, 0, 0) 70%),
+    radial-gradient(52% 42% at 96% 2%, var(--td-glass-glow-b) 0%, rgba(0, 0, 0, 0) 70%);
+  background-repeat: no-repeat;
+}
+
+.glass,
+.glass-soft,
+.surface {
+  border: 1rpx solid var(--td-glass-border);
+}
+
+.glass,
+.glass-soft {
+  background: var(--td-glass-chrome-bg);
+  backdrop-filter: var(--td-glass-chrome-filter);
+  -webkit-backdrop-filter: var(--td-glass-chrome-filter);
+}
+
+.glass-soft {
+  background: var(--td-glass-soft-bg);
+  backdrop-filter: var(--td-glass-soft-filter);
+  -webkit-backdrop-filter: var(--td-glass-soft-filter);
+}
+
+.surface {
+  background: var(--td-bg-color-container);
+  border-radius: var(--td-radius-large);
+  box-shadow: var(--td-shadow-1);
+  overflow: hidden;
+}
+
+/* TDesign tag (apply-shared, so page styles reach its nodes): `light` and
+   `outline` labels must hold ≥ 4.5:1 on their pastel fill — the raw
+   brand/success/warning/danger hues sit at 3.4–4.0:1. The `dark` variant
+   keeps the hue as fill with anti-coloured text. */
+.t-tag.t-tag--light.t-tag--primary,
+.t-tag.t-tag--outline.t-tag--primary { color: #185FA5; }
+
+.t-tag.t-tag--light.t-tag--success,
+.t-tag.t-tag--outline.t-tag--success { color: #187A5B; }
+
+.t-tag.t-tag--light.t-tag--warning,
+.t-tag.t-tag--outline.t-tag--warning { color: #A85000; }
+
+.t-tag.t-tag--light.t-tag--danger,
+.t-tag.t-tag--outline.t-tag--danger { color: #C41E1E; }
+
+@media (prefers-color-scheme: dark) {
+  .t-tag.t-tag--light.t-tag--primary,
+  .t-tag.t-tag--outline.t-tag--primary { color: #9CC3FF; }
+
+  .t-tag.t-tag--light.t-tag--success,
+  .t-tag.t-tag--outline.t-tag--success { color: #5BD6A2; }
+
+  .t-tag.t-tag--light.t-tag--warning,
+  .t-tag.t-tag--outline.t-tag--warning { color: #FFB74D; }
+
+  .t-tag.t-tag--light.t-tag--danger,
+  .t-tag.t-tag--outline.t-tag--danger { color: #FF8A80; }
 }
 
 view, text, input, button {

@@ -1,7 +1,8 @@
 {
   "navigationBarTitleText": "THE LIST",
   "usingComponents": {
-    "nav-bar": "/components/nav-bar/index"
+    "nav-bar": "/components/nav-bar/index",
+    "t-tag": "/tdesign/tag/tag"
   },
   "navigationStyle": "custom",
   "disableScroll": true

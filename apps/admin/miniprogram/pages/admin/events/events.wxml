@@ -1,4 +1,4 @@
-<view class="page">
+<view class="page page--glass">
 
 <!-- Capsule-aligned header. Tab page — no back affordance by design.
      Monitoring only: no create action here by design. -->
@@ -22,7 +22,7 @@
   <view wx:else>
     <view wx:for="{{groups}}" wx:for-item="group" wx:key="label" class="section">
       <text class="section-title">{{group.label}}</text>
-      <view class="event-list">
+      <view class="event-list glass-soft">
         <view
           wx:for="{{group.events}}"
           wx:key="_id"
@@ -33,6 +33,7 @@
           <view class="event-card-info">
             <text class="event-title">{{item.title}}</text>
             <text class="event-meta">{{item.venueName || 'Venue'}}{{item.startTime ? ' · ' + item.startTime : ''}}</text>
+            <t-tag wx:if="{{item.startTime}}" theme="primary" variant="light" shape="round">{{item.startTime}}</t-tag>
           </view>
           <view class="event-card-right">
             <text class="guest-count arrived-count">{{item.arrivedCountLabel}}</text>

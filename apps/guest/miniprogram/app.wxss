@@ -1,17 +1,50 @@
-/* ── Design tokens ──
-   Mirrors the token pattern used by the admin app's app.wxss: custom
-   properties declared on `page{}` so they cascade into every child
-   component, overridden per-token inside a `page{}` block nested in
-   `@media (prefers-color-scheme: dark)`. */
+/* ── Design tokens ── 2Night Glass (docs/DESIGN_SYSTEM.md)
+   One token source: custom properties on `page{}` cascade into every
+   child component and are overridden per-token inside the dark-scheme
+   block. The `--td-*` names map 1:1 to TDesign's theme variables, so the
+   physically vendored TDesign components (tdesign/tag) render in the
+   2Night palette with no component edits.
+   Glass rule: translucency + blur only on headers, sheets and badges —
+   never across long lists — and every glass surface keeps an opaque
+   fallback for WebViews without backdrop-filter. */
 page {
   --accent: #FF6B35;       /* brand accent — primary CTAs, selected/active states */
+  --accent-soft: rgba(255, 107, 53, 0.12); /* tinted fills for accent chips/states */
+  --accent-glow: rgba(255, 107, 53, 0.16); /* ambient brand glow behind glass headers */
   --blue: #007AFF;         /* system/link/neutral action color */
-  --bg: #F2F2F7;           /* page background */
-  --bg-elevated: #FFFFFF;  /* card / header / sheet surfaces */
-  --bg-inset: #F2F2F7;     /* nested panels inside an elevated surface */
-  --text-primary: #1C1C1E; /* primary text */
-  --text-secondary: #8E8E93; /* secondary text — same value in light & dark */
-  --border: #E5E5EA;       /* borders, dividers, neutral fills/pressed states */
+  --bg: #F5F5F7;           /* page background */
+  --bg-elevated: #FFFFFF;  /* card / header / sheet surfaces, opaque fallback */
+  --bg-inset: #F2F2F4;     /* nested panels inside an elevated surface */
+  --text-primary: #111114; /* primary text */
+  --text-secondary: #6B6B76; /* secondary text */
+  --border: rgba(0, 0, 0, 0.08);       /* hairlines, dividers */
+  --border-strong: rgba(0, 0, 0, 0.18); /* control edges (inputs, checkboxes) */
+  --glass-bg: rgba(255, 255, 255, 0.62);        /* headers / sheets */
+  --glass-bg-strong: rgba(255, 255, 255, 0.80); /* sheets, bars over content */
+  --glass-border: rgba(0, 0, 0, 0.08);           /* glass edge 1px */
+  --glass-dark-bg: rgba(20, 20, 24, 0.42);       /* badges over photos */
+  --glass-dark-border: rgba(255, 255, 255, 0.22);
+  --glass-blur: 18px;
+  --shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.10);
+  --radius-card: 32rpx;
+  --radius-sheet: 48rpx;
+
+  /* TDesign theme vars (read by tdesign/tag and any later vendored component) */
+  --td-brand-color: #FF6B35;
+  --td-success-color: #1FA971;
+  --td-warning-color: #E8A23D;
+  --td-error-color: #E34D59;
+  --td-bg-color-page: #F5F5F7;
+  --td-bg-color-container: #FFFFFF;
+  --td-text-color-primary: #111114;
+  --td-text-color-secondary: #6B6B76;
+  --td-tag-default-color: #F2F2F4;
+  --td-tag-default-light-color: #F2F2F4;
+  --td-tag-default-font-color: #111114;
+  --td-tag-primary-light-color: rgba(255, 107, 53, 0.12);
+  --td-tag-success-light-color: rgba(31, 169, 113, 0.12);
+  --td-tag-warning-light-color: rgba(232, 162, 61, 0.14);
+  --td-tag-danger-light-color: rgba(227, 77, 89, 0.12);
 
   background: var(--bg);
   font-family: -apple-system, 'SF Pro Display', 'PingFang SC', sans-serif;
@@ -20,13 +53,62 @@ page {
 
 @media (prefers-color-scheme: dark) {
   page {
+    --accent-soft: rgba(255, 107, 53, 0.18);
+    --accent-glow: rgba(255, 107, 53, 0.24);
     --blue: #0A84FF;
-    --bg: #000000;
-    --bg-elevated: #1C1C1E;
-    --bg-inset: #2C2C2E;
-    --text-primary: #FFFFFF;
-    --border: #38383A;
+    --bg: #0B0B0F;
+    --bg-elevated: #16161C;
+    --bg-inset: #22222A;
+    --text-primary: #F2F2F5;
+    --text-secondary: #9B9BA6;
+    --border: rgba(255, 255, 255, 0.12);
+    --border-strong: rgba(255, 255, 255, 0.24);
+    --glass-bg: rgba(22, 22, 28, 0.55);
+    --glass-bg-strong: rgba(22, 22, 28, 0.80);
+    --glass-border: rgba(255, 255, 255, 0.12);
+    --shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.55);
+
+    --td-success-color: #35C08A;
+    --td-warning-color: #F0B35C;
+    --td-error-color: #F26B76;
+    --td-bg-color-page: #0B0B0F;
+    --td-bg-color-container: #16161C;
+    --td-text-color-primary: #F2F2F5;
+    --td-text-color-secondary: #9B9BA6;
+    --td-tag-default-color: #22222A;
+    --td-tag-default-light-color: #22222A;
+    --td-tag-default-font-color: #F2F2F5;
+    --td-tag-primary-light-color: rgba(255, 107, 53, 0.18);
+    --td-tag-success-light-color: rgba(53, 192, 138, 0.16);
+    --td-tag-warning-light-color: rgba(240, 179, 92, 0.16);
+    --td-tag-danger-light-color: rgba(242, 107, 118, 0.16);
   }
+}
+
+/* ── 2Night Glass surfaces ──
+   Page-scoped helper: translucent fill + blur + 1px glass edge. Content
+   never sits under a list, so blur cost stays bounded to chrome. The
+   `@supports not` block is the mandatory opaque fallback. */
+.glass,
+.glass-strong {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1rpx solid var(--glass-border);
+  box-sizing: border-box;
+}
+.glass-strong { background: var(--glass-bg-strong); }
+@supports not (backdrop-filter: blur(1px)) {
+  .glass, .glass-strong { background: var(--bg-elevated); }
+}
+
+/* Glass card: opaque elevated surface with the glass edge and elevation */
+.glass-card {
+  background: var(--bg-elevated);
+  border: 1rpx solid var(--glass-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-glass);
+  box-sizing: border-box;
 }
 
 /* ── Icon system ──
@@ -111,9 +193,12 @@ page {
   opacity: 0.7;
 }
 
-/* ── Shared nav ── */
+/* ── Shared nav ── 2Night Glass header: content scrolls under it, so the
+   blur is real; opaque fallback when backdrop-filter is unavailable. */
 .nav-bar {
-  background: var(--bg-elevated);
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
   padding: 16rpx 32rpx;
   display: flex;
   align-items: center;
@@ -129,7 +214,10 @@ page {
   right: 32rpx;
   bottom: 0;
   height: 0.5px;
-  background: #C6C6C8;
+  background: var(--glass-border);
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .nav-bar { background: var(--bg-elevated); }
 }
 .nav-title {
   font-size: 34rpx;
@@ -142,10 +230,12 @@ page {
   min-width: 100rpx;
 }
 
-/* ── Shared card ── */
+/* ── Shared card ── glass edge + elevation on the opaque elevated surface */
 .card {
   background: var(--bg-elevated);
-  border-radius: 20rpx;
+  border: 1rpx solid var(--glass-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-glass);
   overflow: hidden;
 }
 

@@ -128,8 +128,15 @@ page {
    Same fixed height as the resting state (no layout jump when pinning);
    the anchor flips to top-alignment so the pinned header reads normally. */
 .hero-overlay--pinned {
-  background: var(--bg-elevated);
+  /* 2Night Glass pinned header: the description card scrolls under this
+     sticky bar, so the blur is real. Opaque fallback below. */
+  background: var(--glass-bg-strong, rgba(255, 255, 255, 0.8));
+  backdrop-filter: blur(var(--glass-blur, 18px));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 18px));
   border-radius: 0;
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .hero-overlay--pinned { background: var(--bg-elevated); }
 }
 .hero-overlay--pinned .hero-overlay-anchor {
   bottom: auto;
@@ -142,7 +149,7 @@ page {
   right: 40rpx;
   bottom: 0;
   height: 1rpx;
-  background: var(--border);
+  background: var(--glass-border, rgba(0, 0, 0, 0.08));
 }
 .hero-overlay--pinned .info-title {
   color: var(--text-primary);
@@ -172,13 +179,15 @@ page {
 /* Main card */
 .main-card {
   background: var(--bg-elevated);
-  border-radius: 40rpx 40rpx 0 0;
+  border-radius: var(--radius-sheet, 48rpx) var(--radius-sheet, 48rpx) 0 0;
   /* The title zone above has a FIXED height now, so a constant −24rpx
      keeps the card top (and the divider on it) at one unchanging position,
      overlapping the photo bottom just enough for the rounded corners. */
   margin-top: -24rpx;
   padding: 32rpx 40rpx 48rpx;
   position: relative;
+  /* Glass sheet edge: lifts the opaque card off the hero photo */
+  box-shadow: 0 -12rpx 40rpx rgba(0, 0, 0, 0.12);
 }
 
 /* Title/description separator — the card's top hairline (inset like the
@@ -190,7 +199,7 @@ page {
   left: 40rpx;
   right: 40rpx;
   height: 1rpx;
-  background: var(--border);
+  background: var(--glass-border, rgba(0, 0, 0, 0.08));
 }
 
 /* Block 1: info (date + title) — sits inside the sticky .hero-overlay bar
@@ -236,10 +245,13 @@ page {
    still renders normally — same unconditional markup either way. */
 .venue-card {
   margin-bottom: 16rpx;
-  border-radius: 24rpx;
+  border-radius: 28rpx;
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  /* Glass card edge + elevation (opaque: hosts a native <map>) */
+  border: 1rpx solid var(--glass-border, rgba(0, 0, 0, 0.08));
+  box-shadow: var(--shadow-glass, 0 8px 32px rgba(0, 0, 0, 0.10));
 }
 
 .venue-card-divider {
@@ -495,7 +507,10 @@ page {
   flex-shrink: 0;
   padding: 20rpx 32rpx;
   padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
-  background: rgba(255,255,255,0.97);
+  /* 2Night Glass bottom bar */
+  background: var(--glass-bg-strong, rgba(255, 255, 255, 0.8));
+  backdrop-filter: blur(var(--glass-blur, 18px));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 18px));
 }
 .action-bar::after {
   content: '';
@@ -504,7 +519,10 @@ page {
   right: 32rpx;
   top: 0;
   height: 1rpx;
-  background: var(--bg-inset);
+  background: var(--glass-border, rgba(0, 0, 0, 0.08));
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .action-bar { background: var(--bg-elevated); }
 }
 .action-row {
   display: flex;
@@ -558,15 +576,19 @@ page {
   align-items: center;
   justify-content: center;
   gap: 8rpx;
-  background: var(--bg-inset);
+  /* Ghost glass chip (docs/DESIGN_SYSTEM.md .btn.ghost) next to the brand CTA */
+  background: var(--glass-bg, rgba(255, 255, 255, 0.62));
   color: var(--text-primary);
   border-radius: 999rpx;
-  border: none;
+  border: 1rpx solid var(--glass-border, rgba(0, 0, 0, 0.08));
   box-sizing: border-box;
   margin: 0;
   padding: 0 24rpx;
   white-space: nowrap;
   overflow: hidden;
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .btn-share { background: var(--bg-elevated); }
 }
 .btn-share::after {
   border: none;
@@ -661,11 +683,18 @@ button::after { border: none; }
    page-specific card styling for the ticket sheet's contents. */
 .ticket-modal {
   width: 100%;
-  background: var(--bg-elevated);
-  border-radius: 32rpx 32rpx 0 0;
+  /* 2Night Glass sheet: frosted over the dimmed mask */
+  background: var(--glass-bg-strong, rgba(255, 255, 255, 0.8));
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-top: 1rpx solid var(--glass-border, rgba(0, 0, 0, 0.08));
+  border-radius: var(--radius-sheet, 48rpx) var(--radius-sheet, 48rpx) 0 0;
   padding: 16rpx 32rpx;
   padding-bottom: calc(40rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .ticket-modal { background: var(--bg-elevated); }
 }
 .modal-handle {
   width: 80rpx;
@@ -698,7 +727,7 @@ button::after { border: none; }
   border-radius: 24rpx;
   padding: 28rpx;
   margin-bottom: 16rpx;
-  border: 2rpx solid transparent;
+  border: 2rpx solid var(--glass-border, rgba(0, 0, 0, 0.08));
 }
 
 /* Ticket-type selection — kept on --blue (a system list-selection state),
@@ -748,14 +777,12 @@ button::after { border: none; }
   color: var(--text-secondary);
 }
 
+/* Price / availability chip — rendered by the vendored TDesign tag; the
+   page class only keeps it from shrinking and pushes it to the row end. */
 .ticket-price-tag {
-  font-size: 30rpx;
-  font-weight: 700;
   flex-shrink: 0;
+  margin-left: auto;
 }
-
-.free-tag { color: #34c759; }
-.paid-tag { color: var(--text-primary); }
 
 .no-tickets {
   padding: 40rpx;
@@ -915,11 +942,9 @@ button::after { border: none; }
 
   .promo-thumb { background: var(--bg-inset); }
 
-  /* action-bar's translucent white needs its own dark value; its border
-     reads as a real divider in dark mode (--border), not the barely-there
-     bg-inset blend it uses in light mode */
-  .action-bar { background: rgba(28,28,30,0.97); }
-  .action-bar::after { background: var(--border); }
+  /* action-bar follows the glass tokens; its border reads as a real divider
+     in dark mode */
+  .action-bar { background: var(--glass-bg-strong); }
 
   .modal-handle { background: #3A3A3C; }
 

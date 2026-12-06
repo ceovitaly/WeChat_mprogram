@@ -1,11 +1,11 @@
-<view class="page">
+<view class="page page--glass">
 <view wx:if="{{step === 'restoring'}}" class="empty-state">
   <text class="empty-text">Checking your work session… Reconnecting if offline.</text>
 </view>
 
 <!-- ══ STEP 1: VENUE ══ -->
 <view wx:if="{{step === 'unassigned'}}" class="step-venue">
-  <view class="venue-hero">
+  <view class="venue-hero glass-soft">
     <text class="venue-greeting">{{staffName ? 'Hi, ' + staffName + '!' : 'Welcome'}}</text>
     <text class="venue-hint">No active event is assigned to you. Ask your administrator.</text>
   </view>
@@ -20,8 +20,9 @@
     {{arrivalConfirmed ? 'Location ready · start shift to verify' : 'Confirm Arrival'}}
   </view>
   <view class="step-scroll">
-    <view class="event-card"><text class="event-cover-title">{{currentEvent.title}}</text>
+    <view class="event-card glass-soft"><text class="event-cover-title">{{currentEvent.title}}</text>
       <text class="event-date">{{currentEvent.date}} · {{currentEvent.startTime}} — {{currentEvent.endTime}}</text>
+      <t-tag theme="primary" variant="light" shape="round">Assigned shift</t-tag>
     </view>
     <view class="primary-btn" bindtap="selectEvent"><text class="primary-btn-text">Start assigned shift</text></view>
   </view>
@@ -33,7 +34,7 @@
   <nav-bar title="{{venueName}} · {{currentEvent.title}}" show-back bind:back="backToEvents" />
 
   <!-- Search bar -->
-  <view class="search-wrap">
+  <view class="search-wrap glass-soft">
     <input
       class="search-input"
       placeholder="Search guests..."

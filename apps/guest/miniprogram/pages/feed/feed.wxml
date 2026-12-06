@@ -123,7 +123,10 @@
       >
         <view class="card-header">
           <text class="card-header-venue">{{item.venueName || 'Venue'}}</text>
-          <text class="card-header-date">{{item.chipDay}} {{item.chipMonth}}</text>
+          <!-- Date chip: vendored TDesign tag (tdesign/tag). Tap still
+               bubbles to the card's goToDetail; the page class only pins
+               it against shrinking. -->
+          <t-tag class="card-date-tag" size="large" theme="primary" variant="light" shape="round">{{item.chipDay}} {{item.chipMonth}}</t-tag>
         </view>
         <view class="card-media-wrap" style="height:{{cardImgHeight}}rpx">
           <image wx:if="{{item.promoImages[0]}}" src="{{item.promoImages[0]}}" mode="aspectFill" class="card-img" />
