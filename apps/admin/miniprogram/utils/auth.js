@@ -25,6 +25,10 @@ const clearUser = () => {
   refCache.invalidateAll()
 }
 
+const markExplicitLogout = () => wx.setStorageSync('staffExplicitLogout', true)
+const clearExplicitLogout = () => wx.removeStorageSync('staffExplicitLogout')
+const wasExplicitlyLoggedOut = () => wx.getStorageSync('staffExplicitLogout') === true
+
 const isAdmin = (user) => {
   return user && user.role === ROLES.ADMIN
 }
@@ -63,6 +67,9 @@ module.exports = {
   getStoredUser,
   saveUser,
   clearUser,
+  markExplicitLogout,
+  clearExplicitLogout,
+  wasExplicitlyLoggedOut,
   isAdmin,
   isCounter,
   getStartPageByRole,

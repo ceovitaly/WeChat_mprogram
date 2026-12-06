@@ -1,7 +1,7 @@
 // LOCAL MOCK PREVIEW ONLY: remove this import before any release build.
 require('./preview.local')(wx)
 const { ENV_ID } = require('./utils/constants')
-const { getStoredUser, getStartPageByRole } = require('./utils/auth')
+const { getStoredUser, getStartPageByRole, wasExplicitlyLoggedOut } = require('./utils/auth')
 
 function getTheme() {
   try {
@@ -53,7 +53,7 @@ App({
       counterSession: null
     }
 
-    const cachedUser = getStoredUser()
+    const cachedUser = wasExplicitlyLoggedOut() ? null : getStoredUser()
     if (cachedUser) {
       this.globalData.userInfo = cachedUser
       this.globalData.role = cachedUser.role
@@ -104,7 +104,8 @@ App({
       }
       this.endCounterSessionLocal(null, session)
     }
-    const { clearUser } = require('./utils/auth')
+    const { clearUser, markExplicitLogout } = require('./utils/auth')
+    markExplicitLogout()
     clearUser()
     this.globalData.userInfo = null
     this.globalData.role = null

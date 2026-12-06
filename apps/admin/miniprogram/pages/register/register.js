@@ -1,6 +1,6 @@
 const app = getApp()
 const { callFunction } = require('../../utils/request')
-const { saveUser, getStartPageByRole } = require('../../utils/auth')
+const { saveUser, getStartPageByRole, clearExplicitLogout, wasExplicitlyLoggedOut } = require('../../utils/auth')
 const { CLOUD_FUNCTIONS } = require('../../utils/constants')
 
 Page({
@@ -11,7 +11,7 @@ Page({
       wx.reLaunch({ url: getStartPageByRole(app.globalData.role) })
       return
     }
-    this.tryAutoLogin()
+    if (!wasExplicitlyLoggedOut()) this.tryAutoLogin()
   },
 
   async tryAutoLogin() {
@@ -28,6 +28,7 @@ Page({
   onInputPass(e) { this.setData({ password: e.detail.value }) },
 
   finishLogin(userData) {
+    clearExplicitLogout()
     saveUser(userData)
     app.globalData.userInfo = userData
     app.globalData.role = userData.role
