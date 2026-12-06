@@ -1,3 +1,5 @@
+// LOCAL MOCK PREVIEW ONLY: remove this import before any release build.
+require('./preview.local')(wx)
 const { ENV_ID } = require('./utils/constants')
 const { getStoredUser, getStartPageByRole } = require('./utils/auth')
 

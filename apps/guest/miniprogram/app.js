@@ -1,3 +1,5 @@
+// LOCAL MOCK PREVIEW ONLY: remove this import before any release build.
+require('./preview.local')(wx)
 App({
   globalData: {
     openid: null,
