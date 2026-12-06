@@ -19,6 +19,7 @@ async function loadEvent(event) {
       if (name === '../../utils/auth.js' || name === '../../utils/pay.js') return {}
       if (name === '../../utils/cloud.js') return { resolveEventImages: async () => {} }
       if (name === '../../utils/freeRegistration.js') return { freeRegistrationError: () => '', requestFreeRegistration: async () => ({}) }
+      if (name === '../../utils/eventPresentation.js') return require('../miniprogram/utils/eventPresentation.js')
       throw new Error('Unexpected dependency: ' + name)
     },
     wx: { showLoading() {}, hideLoading() {}, setNavigationBarTitle() {} },

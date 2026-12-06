@@ -8,33 +8,8 @@ const refCache = require('../../../utils/refCache')
 const { createMatrix } = require('../../../utils/qrCode')
 const { hasEnded } = require('../../../utils/format')
 const { createArrivalGroupAssigner } = require('../../../utils/arrivalGroups')
-
-// checkedInAt normalizer: the server value (db.serverDate()) crosses the cloud-function
-// JSON boundary as an ISO string or a {$date: <ms>} object depending on SDK serialization;
-// optimistic local inserts carry a plain ISO string. Normalize any of those shapes to
-// epoch milliseconds, NaN when absent/unparseable.
-const checkedInMs = (g) => {
-  const v = g && g.checkedInAt
-  if (!v) return NaN
-  const raw = (typeof v === 'object' && v.$date !== undefined) ? v.$date : v
-  return new Date(raw).getTime()
-}
-
-// Arrival-order comparator. checkedInAt (a server timestamp) is the primary key: unlike
-// the bare "HH:MM" arrivedAt string it survives midnight (00:10 must sort after 23:50).
-// Legacy rows checked in before checkedInAt existed lack the field, so unless BOTH sides
-// have a valid timestamp we fall back to the old arrivedAt string comparison — within an
-// all-legacy list HH:MM order is the best information available, and mixed lists only
-// occur for the one night this fix ships mid-event.
-const compareArrival = (a, b) => {
-  const ta = checkedInMs(a)
-  const tb = checkedInMs(b)
-  if (!isNaN(ta) && !isNaN(tb)) return ta - tb
-  const sa = (a && a.arrivedAt) || ''
-  const sb = (b && b.arrivedAt) || ''
-  return sa < sb ? -1 : (sa > sb ? 1 : 0)
-}
-
+const { compareArrival } = require('../../../utils/arrivalSort')
+const { createGuestLoader } = require('../../../utils/guestLoader')
 
 // Delta refreshes carry only changed rows; a FULL refresh still runs at
 // least this often as the safety net for changes the delta channel can't see.
@@ -483,89 +458,7 @@ Page({
   // opts.silent — skip the isLoading spinner and the failure toast. Used by the live
   // update path so a background refresh never flickers the list under staff's fingers.
   // Existing call sites pass no opts and keep their original visible-loading behaviour.
-  async _fetchGuests(eventId, opts = {}) {
-    const requestId = this._guestFetchRequestId = (this._guestFetchRequestId || 0) + 1
-    const silent = !!opts.silent
-    if (!silent) this.setData({ isLoading: true })
-
-    // DELTA path — same design as event-guests: only rows changed since the
-    // last sync (server clock) merge into _lastRawGuests and the view
-    // rebuilds locally. One check-in = one row over the wire. A full silent
-    // fetch stays the fallback (any delta problem) and the safety net (at
-    // least every FULL_EVERY_MS).
-    if (opts.delta && this._lastSyncMs && Date.now() - (this._lastFullAt || 0) < FULL_EVERY_MS) {
-      try {
-        const res = await callFunction(CLOUD_FUNCTIONS.MANAGE_APPLICATIONS, {
-          action: 'getRegistrations',
-          eventId,
-          since: this._lastSyncMs
-        })
-        if (res && res.success && res.delta) {
-          if (requestId !== this._guestFetchRequestId) return
-          if (silent && this.data.currentEvent && this.data.currentEvent._id !== eventId) return
-          const removalVersion = Number(res.event && res.event.freeRegistrationRemovalVersion) || 0
-          if (removalVersion !== (this._freeRegistrationRemovalVersion || 0)) {
-            // A delta cannot describe a physically removed registration.
-            return await this._fetchGuests(eventId, { silent: true })
-          }
-          this._lastSyncMs = res.serverNow || Date.now()
-          if (this._lastRawGuests) {
-            const byId = {}
-            this._lastRawGuests.forEach(r => { byId[r._id] = r })
-            ;(res.changed || []).forEach(r => { byId[r._id] = r })
-            this._lastRawGuests = Object.keys(byId).map(k => byId[k])
-            this._checkPaidScans(res.changed || [], true)
-            this._buildState(this._lastRawGuests)
-            return
-          }
-        }
-      } catch (e) { /* fall through to the full fetch below */ }
-    }
-
-    try {
-      // getRegistrations is paginated server-side (the unpaginated reply
-      // outgrew the ~1MB callFunction cap on big events). The door screen
-      // still wants EVERYONE, so pages are looped until exhausted — each
-      // reply stays small; only the local array holds the full list.
-      const PAGE = 1000
-      let all = []
-      let res = null
-      let failed = false
-      while (true) {
-        res = await callFunction(CLOUD_FUNCTIONS.MANAGE_APPLICATIONS, {
-          action: 'getRegistrations',
-          eventId,
-          offset: all.length,
-          limit: PAGE
-        })
-        if (!res || !res.success) { failed = true; break }
-        all = all.concat(res.data || [])
-        if (!res.hasMore) break
-      }
-      if (requestId !== this._guestFetchRequestId) return
-      if (failed) {
-        if (!silent) this.setData({ isLoading: false })
-        if (isUnauthorized(res)) { handleAuthFailure(); return }
-        if (!silent) wx.showToast({ title: 'Load failed', icon: 'none' })
-        return
-      }
-      // A slow silent refetch can land after the user already left this event — drop it.
-      if (silent && this.data.currentEvent && this.data.currentEvent._id !== eventId) return
-      this._lastRawGuests = all
-      this._freeRegistrationRemovalVersion = Number(res.event && res.event.freeRegistrationRemovalVersion) || 0
-      this._lastSyncMs = res.serverNow || Date.now()
-      this._lastFullAt = Date.now()
-      // Record-only pass: full loads update the per-guest scan marks so a
-      // later delta compares against the right baseline, but never pop.
-      this._checkPaidScans(all, false)
-      this._buildState(this._lastRawGuests)
-    } catch (e) {
-      if (!silent) {
-        this.setData({ isLoading: false })
-        wx.showToast({ title: 'Load failed', icon: 'none' })
-      }
-    }
-  },
+  _fetchGuests: createGuestLoader({ callFunction, CLOUD_FUNCTIONS, isUnauthorized, handleAuthFailure, FULL_EVERY_MS }),
 
   // ─── Paid-guest scan alert ────────────────────────────────
   //

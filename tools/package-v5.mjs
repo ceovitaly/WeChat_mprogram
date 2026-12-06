@@ -1,6 +1,7 @@
 // Offline, reproducible source bundles for owner-operated manual deployment.
 // Never invokes CloudBase or reads secrets; generated output stays under dist/.
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,14 @@ for (const { name, dir } of sources) {
   if (!existsSync(join(dir, 'core', 'eventTime.js')) || !existsSync(join(dir, 'package.json')))
     throw new Error('Missing compiled Core or package manifest in ' + name + '; run npm run build:core');
 }
+// Every packaged TypeScript function must contain the exact generated runtime.
+// Do not upload a stale index.js after changing a domain module.
+for (const { name, dir } of sources) {
+  if (name === 'manageApplicationsV5' || name === 'clientAuthV5') {
+    execFileSync(process.execPath, [join(dir, 'build.mjs'), '--check'], { stdio: 'inherit' });
+  }
+}
+execFileSync(process.execPath, [join(root, 'tools', 'sync-server-shared.mjs'), '--check'], { stdio: 'inherit' });
 rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
 const manifest = { format: 1, functions: {} };

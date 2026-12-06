@@ -7,29 +7,7 @@ const refCache = require('../../../../utils/refCache')
 const { openAsXls } = require('../../../../utils/xlsx')
 const { hasEnded } = require('../../../../utils/format')
 const { createArrivalGroupAssigner } = require('../../../../utils/arrivalGroups')
-
-// checkedInAt normalizer: the server value (db.serverDate()) crosses the cloud-function
-// JSON boundary as an ISO string or a {$date: <ms>} object depending on SDK serialization.
-// Normalize either shape to epoch milliseconds, NaN when absent/unparseable.
-const checkedInMs = (g) => {
-  const v = g && g.checkedInAt
-  if (!v) return NaN
-  const raw = (typeof v === 'object' && v.$date !== undefined) ? v.$date : v
-  return new Date(raw).getTime()
-}
-
-// Arrival-order comparator (same design as counter/work). checkedInAt is the primary key:
-// unlike the bare "HH:MM" arrivedAt string it survives midnight (00:10 sorts after 23:50).
-// Legacy rows lack checkedInAt, so unless BOTH sides have a valid timestamp we fall back
-// to the old arrivedAt string comparison.
-const compareArrival = (a, b) => {
-  const ta = checkedInMs(a)
-  const tb = checkedInMs(b)
-  if (!isNaN(ta) && !isNaN(tb)) return ta - tb
-  const sa = (a && a.arrivedAt) || ''
-  const sb = (b && b.arrivedAt) || ''
-  return sa < sb ? -1 : (sa > sb ? 1 : 0)
-}
+const { compareArrival } = require('../../../../utils/arrivalSort')
 
 // Delta refreshes carry only changed rows; a FULL refresh still runs at least
 // this often as the safety net for changes the delta channel can't see.

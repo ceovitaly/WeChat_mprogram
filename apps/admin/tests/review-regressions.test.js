@@ -11,14 +11,21 @@ const guestRoot = path.join(adminRoot, '..', 'guest')
 
 const read = file => fs.readFileSync(file, 'utf8')
 const adminClientAuth = path.join(adminRoot, 'cloudfunctions/clientAuth/index.js')
-const guestClientAuth = path.join(guestRoot, 'cloudfunctions/clientAuth/index.js')
+// Stage 2: the guest clientAuth runtime is split into domain modules; the
+// invariants below are checked across every runtime module of the bundle.
+const guestClientAuthDir = path.join(guestRoot, 'cloudfunctions/clientAuth')
+const guestClientAuthModules = fs.readdirSync(guestClientAuthDir).filter(name => name.endsWith('.js')).sort()
+  .map(name => path.join(guestClientAuthDir, name))
+const guestClientAuthEvents = path.join(guestClientAuthDir, 'events.js')
 
 test('clientAuth uses environment-backed WeChat credentials without logging phone payloads', () => {
-  for (const file of [adminClientAuth, guestClientAuth]) {
-    const source = read(file)
-    assert.doesNotMatch(source, /const\s+SECRET\s*=\s*['"][^'"]+['"]/)
-    assert.doesNotMatch(source, /phone API result/)
-    assert.match(source, /cloud\.openapi/)
+  for (const files of [[adminClientAuth], guestClientAuthModules]) {
+    const sources = files.map(read)
+    for (const source of sources) {
+      assert.doesNotMatch(source, /const\s+SECRET\s*=\s*['"][^'"]+['"]/)
+      assert.doesNotMatch(source, /phone API result/)
+    }
+    assert.ok(sources.some(source => /cloud\.openapi/.test(source)), 'phone decryption must go through cloud.openapi')
   }
   for (const root of [adminRoot, guestRoot]) {
     const config = read(path.join(root, 'cloudfunctions/clientAuth/wechatConfig.js'))
@@ -133,7 +140,7 @@ test('admin can keep a paid event exclusively in Events while Feed excludes it',
   const editor = read(path.join(adminRoot, 'miniprogram/packageAdmin/pages/admin/event-edit/event-edit.js'))
   const editorTemplate = read(path.join(adminRoot, 'miniprogram/packageAdmin/pages/admin/event-edit/event-edit.wxml'))
   const feed = read(path.join(guestRoot, 'miniprogram/pages/feed/feed.js'))
-  const guestCloud = read(guestClientAuth)
+  const guestCloud = read(guestClientAuthEvents)
 
   assert.match(editorTemplate, /Show only in Events[\s\S]*?checked="\{\{eventsOnly\}\}"[\s\S]*?bindchange="toggleEventsOnly"/)
   assert.match(editor, /eventsOnly:\s*e\.eventsOnly\s*===\s*true/)

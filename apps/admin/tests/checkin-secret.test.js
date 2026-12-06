@@ -33,14 +33,17 @@ for (const [label, tokens] of modules) {
 }
 
 test('production sources do not contain a hardcoded check-in secret', () => {
+  const guestClientAuthDir = path.join(ROOT, '../guest/cloudfunctions/clientAuth')
+  const guestModules = fs.readdirSync(guestClientAuthDir).filter(name => name.endsWith('.js')).sort()
   const files = [
     'cloudfunctions/manageApplications/index.js',
     'cloudfunctions/clientAuth/index.js',
-    '../guest/cloudfunctions/clientAuth/index.js'
+    ...guestModules.map(name => '../guest/cloudfunctions/clientAuth/' + name)
   ]
   for (const relative of files) {
     const source = fs.readFileSync(path.join(ROOT, relative), 'utf8')
     assert.doesNotMatch(source, /const CHECKIN_SECRET\s*=\s*['"][^'"]+['"]/, relative)
-    assert.match(source, /checkinTokens/, relative)
   }
+  const guestRuntime = guestModules.map(name => fs.readFileSync(path.join(guestClientAuthDir, name), 'utf8')).join('\n')
+  assert.match(guestRuntime, /checkinTokens/, 'guest clientAuth must use the shared checkinTokens implementation')
 })

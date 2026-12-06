@@ -52,7 +52,7 @@ test('top navigation keeps larger readable labels on regular and narrow devices'
 
 test('paid events use the shared Main and Events split', () => {
   const feed = read('pages/feed/feed.js')
-  const cloud = read('../cloudfunctions/clientAuth/index.js')
+  const cloud = read('../cloudfunctions/clientAuth/events.js')
   assert.match(feed, /splitVisibleEvents\(filtered\)/)
   assert.match(feed, /paidEvents = visible\.events/)
   assert.match(feed, /marked = visible\.main/)

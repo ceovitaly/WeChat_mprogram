@@ -5,6 +5,10 @@
   "scripts": {
     "build:contracts": "tsc -p packages/contracts/tsconfig.json",
     "build:core": "node tools/sync-core.mjs",
+    "build:server": "node apps/admin/cloudfunctions/manageApplicationsV5/build.mjs && node apps/guest/cloudfunctions/clientAuth/build.mjs",
+    "check:server": "node apps/admin/cloudfunctions/manageApplicationsV5/build.mjs --check && node apps/guest/cloudfunctions/clientAuth/build.mjs --check",
+    "sync:server-shared": "node tools/sync-server-shared.mjs",
+    "check:server-shared": "node tools/sync-server-shared.mjs --check",
     "mode:preview": "node tools/preview-mode.mjs preview",
     "mode:release": "node tools/preview-mode.mjs release",
     "check:release": "node tools/preview-mode.mjs check-release",

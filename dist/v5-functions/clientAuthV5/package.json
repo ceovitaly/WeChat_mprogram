@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "description": "Client authentication with phone and promo code",
   "main": "index.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "check:build": "node build.mjs --check"
+  },
   "dependencies": {
     "wx-server-sdk": "~2.6.3"
   }
