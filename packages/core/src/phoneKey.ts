@@ -24,7 +24,7 @@ export function legacyPhoneVariants(input: string | undefined | null): string[] 
   if (!digits) return [];
   if (raw.startsWith('+')) {
     out.add('+' + digits);
-    if (digits.startsWith('86')) out.add(digits.slice(2)); // +86 138… → 138…
+    if (digits.startsWith('86') && CN_MOBILE.test(digits.slice(2))) out.add(digits.slice(2)); // CN only
   } else if (CN_MOBILE.test(digits)) {
     out.add('+86' + digits);
   }

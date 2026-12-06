@@ -22,7 +22,10 @@ async function findPhoneMatches(db, phone) {
 async function phoneTakenByOther(db, phone, callerOpenid) {
   const matches = await findPhoneMatches(db, phone);
   if (matches.length === 0) return false;
-  return !matches.some(m => m._openid === callerOpenid);
+  // A page containing both this account and another must still be rejected.
+  // A full page may hide further owners: fail closed rather than treating
+  // the first 20 matches as an exhaustive uniqueness proof.
+  return matches.length >= LOOKUP_LIMIT || matches.some(m => m._openid !== callerOpenid);
 }
 
 module.exports = { findPhoneMatches, phoneTakenByOther, LOOKUP_LIMIT };
