@@ -101,11 +101,15 @@ function makeDb(collections) {
     })
   };
 }
-function makeCloud() {
+function makeCloud(onUpload) {
   const files = new Map();
   return {
     files,
-    async uploadFile({ cloudPath, fileContent }) { files.set(cloudPath, fileContent); return { fileID: cloudPath }; },
+    async uploadFile({ cloudPath, fileContent }) {
+      if (onUpload) await onUpload(cloudPath);
+      files.set(cloudPath, fileContent);
+      return { fileID: cloudPath };
+    },
     async downloadFile({ fileID }) {
       if (!files.has(fileID)) throw new Error('download missing ' + fileID);
       return { fileContent: files.get(fileID) };
@@ -193,4 +197,35 @@ test('archive run uses a cursor snapshot, writes revisioned record, is idempoten
   const partFile = third.record.parts[0].fileID;
   cloud.files.set(partFile, Buffer.from('[]'));
   await assert.rejects(() => archive.verifyEventArchive(cloud, db, eventId), /ARCHIVE_/);
+});
+
+test('a concurrent first report insert fails closed without replacing the other writer', async () => {
+  const eventId = 'race-first';
+  const db = makeDb({ events: [{ _id: eventId, isClosed: true, title: 'Race', date: '2026-12-05' }],
+    counter_session_history: [row(1, eventId)], reports: [] });
+  let inserted = false;
+  const cloud = makeCloud(async () => {
+    if (inserted) return;
+    inserted = true;
+    await db.collection('reports').add({ data: { _id: 'r_' + eventId, eventId, listReport: { rows: ['concurrent'] } } });
+  });
+  await assert.rejects(archive.archiveEvent(cloud, db, eventId), /ARCHIVE_RECORD_CONFLICT/);
+  assert.deepEqual(db.collection('reports')._select()[0].listReport.rows, ['concurrent']);
+  assert.equal(db.collection('counter_session_history')._select().length, 1);
+});
+
+test('late source write is not marked fully archived under retention-only mode', async () => {
+  const eventId = 'race-late';
+  const db = makeDb({ events: [{ _id: eventId, isClosed: true, title: 'Race', date: '2026-12-05' }],
+    counter_session_history: [row(1, eventId)], reports: [] });
+  let inserted = false;
+  const cloud = makeCloud(async () => {
+    if (inserted) return;
+    inserted = true;
+    db._push('counter_session_history', row(2, eventId));
+  });
+  const result = await archive.archiveEvent(cloud, db, eventId);
+  assert.equal(result.remaining, 2);
+  assert.equal(db.collection('events')._select()[0].activityArchived, false);
+  assert.equal(db.collection('counter_session_history')._select().length, 2);
 });
