@@ -30,8 +30,10 @@ module wiring were added.
 `checkinTokens.js`, `freeRegistrationPolicy.js`, `switchFreeRegistration.js`,
 `guestGeofence.js`, `geofence.js`, `wechatConfig.js` are byte-identical to the
 Admin `cloudfunctions/clientAuth` bundle (see `docs/API_CONTRACTS.md`). They stay
-CommonJS and are typed for TypeScript through the matching `src/*.d.ts` shims
-until a shared server package replaces both copies.
+CommonJS and are typed for TypeScript through the matching `src/*.d.ts` shims.
+`tools/sync-server-shared.mjs` copies these six exact-byte helpers from the
+read-only Admin `clientAuth` source; `--check` and offline packaging reject drift.
+The deployed Alpha function is never replaced by this V5 package.
 
 ## Build
 

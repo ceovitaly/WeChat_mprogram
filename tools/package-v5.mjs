@@ -16,10 +16,8 @@ for (const { name, dir } of sources) {
 }
 // Every packaged TypeScript function must contain the exact generated runtime.
 // Do not upload a stale index.js after changing a domain module.
-for (const { name, dir } of sources) {
-  if (name === 'manageApplicationsV5' || name === 'clientAuthV5') {
-    execFileSync(process.execPath, [join(dir, 'build.mjs'), '--check'], { stdio: 'inherit' });
-  }
+for (const { dir } of sources) {
+  execFileSync(process.execPath, [join(dir, 'build.mjs'), '--check'], { stdio: 'inherit' });
 }
 execFileSync(process.execPath, [join(root, 'tools', 'sync-server-shared.mjs'), '--check'], { stdio: 'inherit' });
 rmSync(output, { recursive: true, force: true });
