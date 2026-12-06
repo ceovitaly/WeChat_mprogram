@@ -217,7 +217,8 @@ function unzip(bytes) {
     let raw = data;
     if (method === 8) {
       if (!zlib || typeof zlib.inflateRawSync !== 'function') throw new Error('XLSX_ZIP_INVALID');
-      raw = zlib.inflateRawSync(data);
+      try { raw = zlib.inflateRawSync(data); }
+      catch (_) { throw new Error('XLSX_ZIP_CORRUPT'); }   // damaged deflate stream
     } else if (method !== 0) throw new Error('XLSX_ZIP_INVALID');
     if (raw.length !== usize || crc32(raw) !== crc) throw new Error('XLSX_ZIP_CORRUPT');
     out[name] = raw;

@@ -89,14 +89,24 @@ function compact(value) {
 }
 
 // ─── Live reads ─────────────────────────────────────────────────────────────
-// Paged by _id so a growing collection cannot duplicate a page. Reaching the
-// ceiling throws: an archive must never be built from a partial scan.
+// True _id cursor pagination — no skip/offset, so rows written between pages
+// can neither duplicate nor vanish from the snapshot. Reaching the ceiling
+// throws: an archive must never be built from a partial scan.
 async function collect(db, eventId) {
   const rows = [];
-  for (let offset = 0; offset <= MAX_ROWS; offset += PAGE) {
-    const res = await db.collection(HISTORY).where({ eventId }).orderBy('_id', 'asc').skip(offset).limit(PAGE).get();
+  const _ = db.command;
+  let cursor = null;
+  while (rows.length <= MAX_ROWS) {
+    const res = await db.collection(HISTORY)
+      .where(cursor === null ? { eventId } : { eventId, _id: _.gt(cursor) })
+      .orderBy('_id', 'asc').limit(PAGE).get();
     if (!res || !Array.isArray(res.data)) throw new Error('ARCHIVE_READ_FAILED');
-    rows.push(...res.data);
+    for (const row of res.data) {
+      if (!row || typeof row._id !== 'string' || (cursor !== null && row._id <= cursor))
+        throw new Error('ARCHIVE_READ_FAILED');
+      rows.push(row);
+      cursor = row._id;
+    }
     if (res.data.length < PAGE) return rows;
   }
   throw new Error('ARCHIVE_LIMIT_EXCEEDED');
@@ -131,9 +141,9 @@ function validParts(record) {
 
 // Downloads a part and proves it is the archived content: byte length, sha256,
 // row count and event scope all have to match the record.
-async function loadPart(cloud, part, eventId) {
+async function loadPart(cloud, part, eventId, forceRead = false) {
   const key = part.fileID + ':' + part.sha256;
-  if (PART_CACHE.has(key)) return PART_CACHE.get(key);
+  if (!forceRead && PART_CACHE.has(key)) return PART_CACHE.get(key);
   const res = await cloud.downloadFile({ fileID: part.fileID });
   const bytes = buffer(res && res.fileContent);
   if (bytes.length !== Number(part.bytes) || sha(bytes) !== part.sha256) throw new Error('ARCHIVE_HASH_MISMATCH');
@@ -146,10 +156,10 @@ async function loadPart(cloud, part, eventId) {
 }
 
 // Union of all parts in order; a later part overrides the same _id.
-async function mergeParts(cloud, parts, eventId) {
+async function mergeParts(cloud, parts, eventId, forceRead = false) {
   const byId = new Map();
   for (const part of parts) {
-    for (const row of await loadPart(cloud, part, eventId)) byId.set(row._id, row);
+    for (const row of await loadPart(cloud, part, eventId, forceRead)) byId.set(row._id, row);
   }
   return [...byId.values()];
 }
@@ -253,12 +263,12 @@ async function buildReport3(cloud, eventId, eventDoc, rows, parts, record) {
 }
 
 // The stored workbook, re-verified on every served read (hash + structure).
-async function verifiedReport3(cloud, record) {
+async function verifiedReport3(cloud, record, forceRead = false) {
   const meta = record && record.report3;
   if (!meta || typeof meta.fileID !== 'string' || !shaOk(meta.sha256)) throw new Error('ARCHIVE_REPORT_MISSING');
   const key = meta.fileID + ':' + meta.sha256;
   const hit = FILE_CACHE.get(key);
-  if (hit && Date.now() - hit.at < FILE_CACHE_TTL_MS) return hit.bytes;
+  if (!forceRead && hit && Date.now() - hit.at < FILE_CACHE_TTL_MS) return hit.bytes;
   const res = await cloud.downloadFile({ fileID: meta.fileID });
   const bytes = buffer(res && res.fileContent);
   if (bytes.length !== Number(meta.bytes) || sha(bytes) !== meta.sha256) throw new Error('ARCHIVE_HASH_MISMATCH');
@@ -304,6 +314,7 @@ function freshRecord(doc, eventId, ev) {
   const report3 = prev && prev.report3;
   return {
     version: 2, eventId, venueId: ev.venueId || '', venueName: ev.venueName || '',
+    revision: Number(prev && prev.revision) || 0,
     eventTitle: ev.title || '', eventDate: ev.date || '',
     parts: validParts(doc),
     report3: report3 && typeof report3.fileID === 'string' && shaOk(report3.sha256) ? report3 : null,
@@ -315,15 +326,49 @@ function freshRecord(doc, eventId, ev) {
 }
 
 // `docExists` false → set-or-create; true → touch only our field, so
-// listReport/promoterReport and everything else in the document stay as they are.
+// listReport/promoterReport and everything else in the document stay as they
+// are. Optimistic concurrency: the update only lands when the stored revision
+// still matches the one this run read; anything else fails closed as
+// ARCHIVE_RECORD_CONFLICT (live rows untouched; the next run repairs).
 async function writeRecord(db, eventId, ev, record, docExists) {
+  record.revision = (Number(record.revision) || 0) + 1;
   if (docExists) {
-    await db.collection(REPORTS).doc('r_' + eventId).update({ data: { activityHistoryReport: record } });
+    const _ = db.command;
+    const expected = record.revision - 1;
+    const changed = await db.collection(REPORTS).where(expected > 0
+      ? { _id: 'r_' + eventId, 'activityHistoryReport.revision': expected }
+      : { _id: 'r_' + eventId, 'activityHistoryReport.revision': _.exists(false) })
+      .update({ data: { activityHistoryReport: record } });
+    if (!changed || !changed.stats || changed.stats.updated !== 1) throw new Error('ARCHIVE_RECORD_CONFLICT');
     return;
   }
   const data = { activityHistoryReport: record, eventId, eventTitle: ev.title || '',
     venueName: ev.venueName || '', eventDate: ev.date || '' };
-  await db.collection(REPORTS).doc('r_' + eventId).set({ data });
+  // Insert with a fixed _id: duplicate insert fails instead of replacing a
+  // concurrent report. A later archive run can merge after re-reading it.
+  try { await db.collection(REPORTS).add({ data: Object.assign({ _id: 'r_' + eventId }, data) }); }
+  catch (_) { throw new Error('ARCHIVE_RECORD_CONFLICT'); }
+}
+
+// Standalone integrity check (read-only): re-downloads every part and the
+// workbook, re-verifies hashes/counts/event scope, and compares the record's
+// stored totals with the merged content. Never writes or deletes anything.
+async function verifyEventArchive(cloud, db, eventId) {
+  if (!safeId(eventId)) throw new Error('ARCHIVE_INVALID_EVENT');
+  const doc = await readRecord(db, eventId);
+  const record = doc && doc.activityHistoryReport;
+  if (!record) return { ok: false, code: 'ARCHIVE_RECORD_MISSING', eventId };
+  const parts = validParts(doc);
+  if (!parts.length) return { ok: false, code: 'ARCHIVE_INCOMPLETE', eventId };
+  const rows = await mergeParts(cloud, parts, eventId, true); // bypass cache for integrity audit
+  await verifiedReport3(cloud, record, true);                 // bypass workbook cache too
+  const totals = summarize(rows);
+  const stored = record.totals || null;
+  const consistent = !stored || Number(stored.history) === totals.history;
+  return Object.assign({ ok: consistent, eventId, revision: Number(record.revision) || 0,
+    parts: parts.length, rows: rows.length, sessions: totals.sessions,
+    report3Sha256: record.report3 ? record.report3.sha256 : null,
+    purged: Number(record.purged) || 0 }, consistent ? {} : { code: 'ARCHIVE_TOTALS_DRIFT' });
 }
 
 // Deletes exactly the rows whose _id is in the verified snapshot. Compare on
@@ -396,9 +441,11 @@ async function archiveEvent(cloud, db, eventId) {
     if (!pending || typeof pending.total !== 'number') throw new Error('ARCHIVE_PENDING_UNVERIFIED');
     remaining = pending.total;
     const _ = db.command;
-    await db.collection(EVENTS).where({ _id: eventId, 'activityArchiveLock.id': lock.id }).update({ data: {
-      activityArchived: !PURGE_ENABLED || remaining === 0, activityArchivedAt: db.serverDate(), activityParts: record.parts.length,
+    const marked = await db.collection(EVENTS).where({ _id: eventId, 'activityArchiveLock.id': lock.id }).update({ data: {
+      activityArchived: PURGE_ENABLED ? remaining === 0 : remaining === live.length,
+      activityArchivedAt: db.serverDate(), activityParts: record.parts.length,
       activityPurged: record.purged, activityLiveRows: remaining, updatedAt: db.serverDate() } });
+    if (!marked || !marked.stats || marked.stats.updated !== 1) throw new Error('ARCHIVE_LOCK_LOST');
     return { ok: true, record, purged, remaining, added, live: live.length, purgeEnabled: PURGE_ENABLED };
   } finally {
     await releaseLock(db, eventId, lock.id);
@@ -475,6 +522,6 @@ function publicRecord(record) {
 
 module.exports = {
   HISTORY, MAX_ROWS, PURGE_ENABLED, stamp, newestFirst, oldestFirst, validEventId: safeId, collect, readRecord, publicRecord,
-  archiveEvent, archivedEventRows, archivedVenueRows, verifiedReport3, reportFileName, purgeLive,
+  archiveEvent, archivedEventRows, archivedVenueRows, verifiedReport3, verifyEventArchive, reportFileName, purgeLive,
   summarizeSession, sessionSummaries, ACTION_LABELS
 };

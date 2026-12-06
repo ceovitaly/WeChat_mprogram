@@ -428,11 +428,7 @@ async function buildEventReports(db, eventDoc) {
     if (lapGuests.length > 0) { rows.push([]); addSection('Late After Party', lapGuests, false); }
     if (extraGuests.length > 0) { rows.push([]); addSection('Extra', extraGuests, false); }
 
-    const existingReport = await db.collection('reports').doc('r_' + eventId).get().catch(() => null);
-    await db.collection('reports').doc('r_' + eventId).set({
-      data: {
-        ...(existingReport && existingReport.data && existingReport.data.activityHistoryReport
-          ? { activityHistoryReport: existingReport.data.activityHistoryReport } : {}),
+    const reportFields = {
         eventId,
         eventTitle: eventDoc.title || '',
         venueName: eventDoc.venueName || '',
@@ -444,8 +440,18 @@ async function buildEventReports(db, eventDoc) {
           guestName: r.guestName || '',
           promoterName: r.promoterName || ''
         }))
-      }
-    });
+      };
+    // Field-level update cannot erase an archive appended after this report
+    // was read. Insert for a missing document is atomic; a competing creator
+    // makes this attempt fail closed and the next retry updates its fields.
+    const reportId = 'r_' + eventId;
+    const existingReport = await db.collection('reports').where({ _id: reportId }).limit(1).get();
+    if (existingReport.data.length) {
+      const changed = await db.collection('reports').where({ _id: reportId }).update({ data: reportFields });
+      if (!changed || !changed.stats || changed.stats.updated !== 1) throw new Error('REPORT_WRITE_CONFLICT');
+    } else {
+      await db.collection('reports').add({ data: Object.assign({ _id: reportId }, reportFields) });
+    }
     return { ok: true, total: regs.length };
   } catch (e) {
     console.error('buildEventReports failed:', e && e.message);
@@ -761,9 +767,14 @@ exports.main = async (event, context) => {
     } catch (_) { return { success: false, code: 'EVENT_ASSIGNMENT_UNAVAILABLE', message: 'Assigned event unavailable' }; }
   }
   if (action === 'historyVenues' || action === 'historyEvents' || action === 'historyTimeline' || action === 'historySessions' ||
-      action === 'getEventActivityReport' || action === 'getEventActivityReportFile') {
+      action === 'getEventActivityReport' || action === 'getEventActivityReportFile' || action === 'verifyActivityArchive') {
     if (caller.role !== 'admin') return { success: false, message: 'Forbidden' };
     try {
+      // Read-only integrity check of a stored archive: parts, workbook, totals.
+      if (action === 'verifyActivityArchive') {
+        try { return Object.assign({ success: true }, await activityArchive.verifyEventArchive(cloud, db, eventId)); }
+        catch (e) { return { success: false, code: 'ARCHIVE_UNVERIFIED', message: 'Archive verification failed' }; }
+      }
       if (action === 'historyVenues') return await activityHistory.venuePage(db, event);
       if (action === 'historyEvents') return await activityHistory.eventPage(db, event);
       if (action === 'getEventActivityReport') return await serveActivityReport(eventId, event);
