@@ -51,7 +51,15 @@
             <view class="ticket-meta">
               <view class="dot {{item.isPast ? 'dot-past' : ''}}"></view>
               <text class="ticket-date">{{item.eventDate}}</text>
-              <text class="ticket-type {{item.isPast ? 'ticket-type-past' : ''}}">{{item.ticketKindLabel}}</text>
+              <!-- Ticket kind label rendered by the vendored TDesign tag
+                   (tdesign/tag, MIT — see docs/THIRD_PARTY_NOTICES.md).
+                   Same ticketKindLabel data as the old plain <text>; the
+                   tap still bubbles to the card's openTicketDetail. -->
+              <t-tag
+                size="medium"
+                theme="{{item.isPast ? 'default' : 'success'}}"
+                variant="light"
+              >{{item.ticketKindLabel}}</t-tag>
             </view>
             <text class="ticket-title ticket-title--meta-above {{item.isPast ? 'ticket-title-past' : ''}}">{{item.eventTitle}}</text>
             <text wx:if="{{item.venueName}}" class="ticket-venue">{{item.venueName}}</text>

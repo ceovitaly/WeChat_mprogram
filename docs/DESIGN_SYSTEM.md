@@ -34,6 +34,7 @@ Type: system stack (`-apple-system, "PingFang SC", "Helvetica Neue", sans-serif`
 - **Guest · Feed** — cover imagery, glass date pager, event cards with availability, Wallet entry.
 
 ## Component map (TDesign → 2Night)
+Pilot implemented: Guest Wallet ticket-kind label uses the physically vendored TDesign `t-tag` (`apps/guest/miniprogram/tdesign/tag/`). Other rows below remain proposals, not installed components.
 | Need | TDesign | 2Night custom |
 |---|---|---|
 | Forms, pickers, dialogs, toasts | `t-input`, `t-picker`, `t-dialog`, `t-toast` | — |

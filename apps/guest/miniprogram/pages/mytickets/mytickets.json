@@ -2,7 +2,8 @@
   "usingComponents": {
     "app-tabs": "/components/app-tabs/index",
     "loading-state": "/components/loading-state/index",
-    "bottom-sheet": "/components/bottom-sheet/index"
+    "bottom-sheet": "/components/bottom-sheet/index",
+    "t-tag": "/tdesign/tag/tag"
   },
   "navigationStyle": "custom",
   "disableScroll": true

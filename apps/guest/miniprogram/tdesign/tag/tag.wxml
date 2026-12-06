@@ -1,0 +1,1 @@
+<wxs src="../common/utils.wxs" module="_"/><view class="{{className}} class {{prefix}}-class" style="{{_._style([tagStyle, style, customStyle])}}" bind:tap="handleClick"><view aria-hidden="{{true}}" class="{{classPrefix}}__icon"><slot name="icon"/></view><view class="{{classPrefix}}__text"><slot/></view><slot name="closable"/></view>
