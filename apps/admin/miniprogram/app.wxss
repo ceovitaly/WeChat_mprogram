@@ -1,20 +1,97 @@
 page {
-  /* Theme variables */
-  --bg: #F2F2F7;
-  --bg-card: #FFFFFF;
-  --bg-input: #F2F2F7;
-  --bg-section: #F2F2F7;
-  --text: #000000;
-  --text-2: #8E8E93;
-  --text-3: #C7C7CC;
-  --text-green: #1D9E75;
-  --separator: rgba(0,0,0,0.1);
-  --border: #C6C6C8;
-  --blue: #007AFF;
-  --red: #FF3B30;
-  --green: #34C759;
+  /* ── 2Night Glass tokens ─────────────────────────────────────────
+     Names follow TDesign Mini Program 1.18.0 theme variables (`--td-*`,
+     docs/DESIGN_SYSTEM.md) so a later `t-*` component import inherits
+     this theme with a variable swap. Values are 2Night's own; nothing is
+     copied from TDesign (docs/THIRD_PARTY_NOTICES.md).
 
-  font-family: -apple-system, 'SF Pro Display', 'PingFang SC', sans-serif;
+     RULES
+     - The light block (here) and the dark block below must define the
+       exact same `--td-*` names. `design/verify-design-tokens.mjs`
+       enforces this, the AA contrast floor and token parity with the
+       Guest app and `design/prototype-glass.html`.
+     - Glass = `--td-glass-*`. Translucency is allowed on chrome only
+       (tab bar, pinned header, sheet header, badges) and always behind
+       an opaque `--td-bg-color-container` fallback inside `@supports`.
+     - Legacy names (--bg, --text, --blue, …) stay as aliases at the
+       bottom of this block; existing pages keep using them. */
+
+  /* Surfaces */
+  --td-bg-color-page: #F5F5F7;
+  --td-bg-color-container: #FFFFFF;
+  --td-bg-color-secondarycontainer: #F2F2F7;
+  --td-bg-color-component: #F2F2F7;
+  --td-bg-color-container-active: #ECECF0;
+
+  /* Text */
+  --td-text-color-primary: #111114;
+  --td-text-color-secondary: #6B6B76;
+  --td-text-color-placeholder: #C7C7CC;
+  --td-text-color-disabled: #D1D1D6;
+  --td-text-color-anti: #FFFFFF;
+  --td-text-color-brand: #007AFF;
+
+  /* Brand + status (light pastels for chips/badges) */
+  --td-brand-color: #007AFF;
+  --td-brand-color-light: #E8F0FB;
+  --td-success-color: #1D9E75;
+  --td-success-color-light: #E3F5EE;
+  --td-warning-color: #E8A23D;
+  --td-warning-color-light: #FFF3E0;
+  --td-error-color: #FF3B30;
+  --td-error-color-light: #FFE9E7;
+
+  /* Lines */
+  --td-component-stroke: rgba(0, 0, 0, 0.08);
+  --td-component-border: #C6C6C8;
+  --td-border-level-1-color: rgba(0, 0, 0, 0.08);
+  --td-border-level-2-color: #C6C6C8;
+
+  /* Masks */
+  --td-mask-active: rgba(0, 0, 0, 0.5);
+
+  /* Glass (2Night-specific, same namespace) */
+  --td-glass-bg: rgba(255, 255, 255, 0.62);        /* decorative only — never behind body text */
+  --td-glass-bg-strong: rgba(255, 255, 255, 0.88); /* text-bearing chrome: tab bar, sheet header */
+  --td-glass-border: rgba(0, 0, 0, 0.08);
+  --td-glass-blur: 18px;
+  --td-shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.10);
+  --td-shadow-1: 0 2rpx 16rpx rgba(0, 0, 0, 0.06);
+
+  /* Shape */
+  --td-radius-small: 8rpx;
+  --td-radius-default: 16rpx;
+  --td-radius-large: 20rpx;
+  --td-radius-extraLarge: 24rpx;
+  --td-radius-round: 999rpx;
+
+  /* Type */
+  --td-font-family: -apple-system, 'SF Pro Display', 'PingFang SC', 'Helvetica Neue', sans-serif;
+  --td-font-size-body-small: 24rpx;
+  --td-font-size-body-medium: 28rpx;
+  --td-font-size-body-large: 32rpx;
+  --td-font-size-title-small: 28rpx;
+  --td-font-size-title-medium: 32rpx;
+  --td-font-size-title-large: 36rpx;
+  --td-font-size-title-extraLarge: 40rpx;
+  --td-font-size-headline-small: 48rpx;
+
+  /* ── Legacy aliases — existing pages keep these names ── */
+  --bg: var(--td-bg-color-page);
+  --bg-card: var(--td-bg-color-container);
+  --bg-input: var(--td-bg-color-component);
+  --bg-section: var(--td-bg-color-secondarycontainer);
+  --text: var(--td-text-color-primary);
+  --text-2: var(--td-text-color-secondary);
+  --text-3: var(--td-text-color-placeholder);
+  --text-green: var(--td-success-color);
+  --separator: var(--td-component-stroke);
+  --border: var(--td-component-border);
+  --blue: var(--td-brand-color);
+  --red: var(--td-error-color);
+  --green: #34C759; /* iOS system green — badges only, not text */
+
+  font-family: var(--td-font-family);
   font-size: 28rpx;
   color: var(--text);
   background-color: var(--bg);
@@ -23,19 +100,40 @@ page {
 
 @media (prefers-color-scheme: dark) {
   page {
-    --bg: #000000;
-    --bg-card: #1C1C1E;
-    --bg-input: #2C2C2E;
-    --bg-section: #1C1C1E;
-    --text: #FFFFFF;
-    --text-2: #AEAEB2;
-    --text-3: #636366;
-    --text-green: #30D158;
-    --separator: rgba(255,255,255,0.08);
-    --border: #38383A;
-    --blue: #0A84FF;
-    --red: #FF453A;
-    --green: #30D158;
+    --td-bg-color-page: #0B0B0F;
+    --td-bg-color-container: #16161C;
+    --td-bg-color-secondarycontainer: #1C1C1E;
+    --td-bg-color-component: #2C2C2E;
+    --td-bg-color-container-active: #2C2C2E;
+
+    --td-text-color-primary: #F2F2F5;
+    --td-text-color-secondary: #9B9BA6;
+    --td-text-color-placeholder: #636366;
+    --td-text-color-disabled: #48484A;
+    --td-text-color-anti: #FFFFFF;
+    --td-text-color-brand: #0A84FF;
+
+    --td-brand-color: #0A84FF;
+    --td-brand-color-light: rgba(10, 132, 255, 0.18);
+    --td-success-color: #35C08A;
+    --td-success-color-light: rgba(53, 192, 138, 0.16);
+    --td-warning-color: #F0B35C;
+    --td-warning-color-light: rgba(240, 179, 92, 0.16);
+    --td-error-color: #FF453A;
+    --td-error-color-light: rgba(255, 69, 58, 0.16);
+
+    --td-component-stroke: rgba(255, 255, 255, 0.10);
+    --td-component-border: #38383A;
+    --td-border-level-1-color: rgba(255, 255, 255, 0.10);
+    --td-border-level-2-color: #38383A;
+
+    --td-mask-active: rgba(0, 0, 0, 0.65);
+
+    --td-glass-bg: rgba(22, 22, 28, 0.55);
+    --td-glass-bg-strong: rgba(22, 22, 28, 0.86);
+    --td-glass-border: rgba(255, 255, 255, 0.12);
+    --td-shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.55);
+    --td-shadow-1: 0 2rpx 16rpx rgba(0, 0, 0, 0.40);
   }
 }
 
@@ -66,6 +164,8 @@ button::after {
 .card {
   background: var(--bg-card);
   border-radius: 20rpx;
+  /* Glass edge: 1rpx hairline so cards read as surfaces in dark mode too. */
+  border: 1rpx solid var(--td-component-stroke);
   overflow: hidden;
 }
 
@@ -167,6 +267,7 @@ button::after {
 .item-card {
   background: var(--bg-card);
   border-radius: 24rpx;
+  border: 1rpx solid var(--td-component-stroke);
   overflow: hidden;
 }
 
@@ -469,13 +570,21 @@ button::after {
 }
 
 /* Only .badge-blue / .badge-orange are referenced (guests + event-guests
-   internal-role pills). The green/red/gray variants were unused. */
+   internal-role pills). The green/red/gray variants were unused.
+   Fills are the TDesign-style `*-light` tokens; the text colours are
+   darker than the light-theme accents so both pills hold ≥ 4.5:1 in
+   light and dark (design/verify-design-tokens.mjs). */
 .badge-blue {
-  background: #E8F0FB;
+  background: var(--td-brand-color-light);
   color: #185FA5;
 }
 
 .badge-orange {
-  background: #FFF3E0;
-  color: #E65100;
+  background: var(--td-warning-color-light);
+  color: #A85000;
+}
+
+@media (prefers-color-scheme: dark) {
+  .badge-blue { color: #9CC3FF; }
+  .badge-orange { color: #FFB74D; }
 }

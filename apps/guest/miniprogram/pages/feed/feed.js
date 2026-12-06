@@ -411,7 +411,7 @@ Page({
     var self = this;
 
     this.cloud.callFunction({
-      name: 'clientAuth',
+      name: 'clientAuthV5',
       data: { action: 'getEvents' }
     })
       .then(function(res) {

@@ -22,7 +22,8 @@ async function callFunction(name, data) {
   // One silent retry after 500ms: a transient network blip must not surface
   // as an error to the guest. Safe for mutations too — writes collapse
   // duplicates (deterministic ids / idempotent patches).
-  var invoke = function () { return cloud.callFunction({ name, data }) }
+  var deployedName = name === 'clientAuth' ? 'clientAuthV5' : name
+  var invoke = function () { return cloud.callFunction({ name: deployedName, data }) }
   try {
     var res = await invoke().catch(function () {
       return new Promise(function (resolve, reject) {

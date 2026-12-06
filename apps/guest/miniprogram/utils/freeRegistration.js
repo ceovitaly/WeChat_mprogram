@@ -32,7 +32,7 @@ async function requestFreeRegistration(cloud, eventId) {
     try {
       const data = { action: 'submitRegistrationWithConfirmation', eventId, registrationNoticeVersion: 2 };
       if (replacementConfirmation) data.replacementConfirmation = replacementConfirmation;
-      const response = await cloud.callFunction({ name: 'clientAuth', data });
+      const response = await cloud.callFunction({ name: 'clientAuthV5', data });
       result = response && response.result;
       if (!result || typeof result !== 'object') throw new Error('Missing registration response');
     } finally {

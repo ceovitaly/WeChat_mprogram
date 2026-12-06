@@ -509,7 +509,7 @@ Page({
     const eventId = this.data.event && this.data.event._id;
     if (!eventId) return;
     this.cloud.callFunction({
-      name: 'clientAuth',
+      name: 'clientAuthV5',
       data: { action: 'getTicketAvailability', eventId },
       success: (res) => {
         const r = (res && res.result) || {};

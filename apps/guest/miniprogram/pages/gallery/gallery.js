@@ -53,7 +53,7 @@ Page({
     this.setData({ loading: true });
     try {
       const res = await this.cloud.callFunction({
-        name: 'clientAuth',
+        name: 'clientAuthV5',
         data: { action: 'getVenueGalleries' }
       });
       const result = (res && res.result) || {};

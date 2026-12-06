@@ -344,7 +344,7 @@ Page({
   _callConfirmArrival(token, location) {
     const data = { action: 'confirmArrival', token }
     if (location) data.location = location
-    return this.cloud.callFunction({ name: 'clientAuth', data })
+    return this.cloud.callFunction({ name: 'clientAuthV5', data })
       .then(res => (res && res.result) || {})
   },
 
@@ -470,7 +470,7 @@ Page({
     if (checkinLocation.isTracking() && this._trackingEventId === eventId) return
     let state = null
     try {
-      const res = await this.cloud.callFunction({ name: 'clientAuth', data: { action: 'getGuestGeofenceState', eventId } })
+      const res = await this.cloud.callFunction({ name: 'clientAuthV5', data: { action: 'getGuestGeofenceState', eventId } })
       state = (res && res.result) || null
     } catch (err) {
       console.error('[geofence] state failed:', err)
@@ -500,7 +500,7 @@ Page({
   _reportGeofence(report) {
     if (!this.cloud) return
     this.cloud.callFunction({
-      name: 'clientAuth',
+      name: 'clientAuthV5',
       data: { action: 'reportGuestGeofence', eventId: report.eventId, location: report.location }
     }).then(response => {
       const result = response && response.result

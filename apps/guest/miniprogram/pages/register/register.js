@@ -114,7 +114,7 @@ Page({
     app.getCloud(async (cloud) => {
       try {
         const res = await cloud.callFunction({
-          name: 'clientAuth',
+          name: 'clientAuthV5',
           data: { action: 'getPhone', phoneCode: e.detail.code, cloudID: e.detail.cloudID },
         });
         wx.hideLoading();
@@ -218,7 +218,7 @@ Page({
         // One phone = one account: same rule as the WeChat-verified path.
         // Server-side check (checkPhone) so the client can't skip it.
         const res = await cloud.callFunction({
-          name: 'clientAuth',
+          name: 'clientAuthV5',
           data: { action: 'checkPhone', phone: raw }
         });
         const result = res.result || {};
@@ -267,7 +267,7 @@ Page({
 
     app.getCloud((cloud) => {
       cloud.callFunction({
-        name: 'clientAuth',
+        name: 'clientAuthV5',
         data: { action: 'verifyPromoCode', promoCode: code }
       })
       .then(res => {
