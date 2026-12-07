@@ -25,7 +25,7 @@ async function getCallerStaff(db) {
   const res = await db.collection('staff').where({ lastOpenid: openid }).limit(5).get();
   const rows = res.data || [];
   if (rows.length !== 1) return null;
-  return rows[0].role === 'admin' || (rows[0].role === 'counter' && rows[0].identityBound === true)
+  return rows[0].accessBlocked !== true && (rows[0].role === 'admin' || (rows[0].role === 'counter' && rows[0].identityBound === true))
     ? rows[0] : null;
 }
 
@@ -58,7 +58,7 @@ async function changeStaffAndRevoke(staffId, admin, update) {
     }
     if (update) await tx.collection('staff').doc(staffId).update({ data: update });
     else await tx.collection('staff').doc(staffId).remove();
-    const roleChanged = update && staff.role !== update.role;
+    const roleChanged = update && Object.prototype.hasOwnProperty.call(update, 'role') && staff.role !== update.role;
     await tx.collection('counter_session_history').doc(staffAuditId).set({ data: {
       type: update ? (roleChanged ? 'STAFF_ROLE_CHANGED' : 'STAFF_UPDATED') : 'STAFF_REMOVED',
       at: db.serverDate(), venueId: '', venueName: '', eventId: '', eventTitle: '',
@@ -69,7 +69,7 @@ async function changeStaffAndRevoke(staffId, admin, update) {
   });
 }
 
-exports.main = async (event, context) => {
+const handle = async (event, context) => {
   const { action, id, name, password, role, phone } = event;
 
   const caller = await getCallerStaff(db);
@@ -77,9 +77,16 @@ exports.main = async (event, context) => {
     return { success: false, message: 'Unauthorized' };
   }
   // Roster mutations are admin-only — counters may only read (getAll, field-restricted below).
-  const ADMIN_ONLY_ACTIONS = ['add', 'update', 'delete', 'getPassword'];
+  const ADMIN_ONLY_ACTIONS = ['add', 'update', 'delete', 'getPassword', 'block', 'restore'];
   if (caller.role !== 'admin' && ADMIN_ONLY_ACTIONS.includes(action)) {
     return { success: false, message: 'Forbidden' };
+  }
+  if (action === 'block' || action === 'restore') {
+    if (typeof id !== 'string' || !id || id === caller._id) return { success: false, message: 'Invalid staff ID' };
+    try {
+      await changeStaffAndRevoke(id, caller, { accessBlocked: action === 'block', updatedAt: db.serverDate() });
+      return { success: true };
+    } catch (_) { return { success: false, code: 'STAFF_UPDATE_FAILED', message: 'Unable to update staff access' }; }
   }
 
   // Read one managed credential only after resolving the authenticated admin.
@@ -167,7 +174,8 @@ exports.main = async (event, context) => {
           role: role || 'counter',
           phone: isCounter ? normalizedPhone : (phone || '').trim(),
           ...(isCounter ? { temporaryPasswordHash: invitationHash,
-            temporaryPasswordExpiresAt: Date.now() + 24 * 60 * 60 * 1000 } : {}),
+            temporaryPasswordExpiresAt: Date.now() + 24 * 60 * 60 * 1000,
+            invitationFailures: 0 } : {}),
           createdAt: db.serverDate(),
           updatedAt: db.serverDate()
         } });
@@ -207,6 +215,7 @@ exports.main = async (event, context) => {
         if (isCounter) {
           updateData.temporaryPasswordHash = await hashPassword(password);
           updateData.temporaryPasswordExpiresAt = Date.now() + 24 * 60 * 60 * 1000;
+          updateData.invitationFailures = 0;
           // Do not clear Alpha's password or OpenID during coexistence.
           updateData.identityBound = false;
         } else updateData.password = String(password);
@@ -230,4 +239,23 @@ exports.main = async (event, context) => {
   }
 
   return { success: false, message: 'Unknown action' };
+};
+
+exports.main = async (event, context) => {
+  const requestId = typeof context?.requestId === 'string' && /^[\w-]{1,128}$/.test(context.requestId)
+    ? context.requestId : crypto.randomBytes(12).toString('hex');
+  const operation = typeof event?.action === 'string' && /^[a-zA-Z]{1,64}$/.test(event.action)
+    ? event.action : 'unknown';
+  try {
+    const response = await handle(event || {}, context);
+    if (response.success !== false) return response;
+    const { error, ...safe } = response;
+    const message = error ? 'Staff operation unavailable' : safe.message || 'Staff operation unavailable';
+    return { ...safe, code: safe.code || 'STAFF_OPERATION_FAILED', module: 'manageStaffV5',
+      operation, requestId, message, diagnosticMessage: message };
+  } catch (_) {
+    console.error('[manageStaffV5] request failed', requestId, operation);
+    return { success: false, code: 'STAFF_OPERATION_FAILED', module: 'manageStaffV5',
+      operation, requestId, message: 'Staff operation unavailable', diagnosticMessage: 'Staff operation unavailable' };
+  }
 };

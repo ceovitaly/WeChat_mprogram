@@ -11,10 +11,11 @@ async function getCallerStaff(db) {
   if (!openid) return null;
   const res = await db.collection('staff').where({ lastOpenid: openid }).limit(2).get();
   const member = (res.data && res.data.length === 1) ? res.data[0] : null;
-  return member && (member.role !== 'counter' || member.identityBound === true) ? member : null;
+  return member && member.accessBlocked !== true &&
+    (member.role === 'admin' || (member.role === 'counter' && member.identityBound === true)) ? member : null;
 }
 
-exports.main = async (event) => {
+const handle = async (event) => {
   const { registrationId, arrivedAt } = event;
   const caller = await getCallerStaff(db);
   if (!caller) {
@@ -41,7 +42,8 @@ exports.main = async (event) => {
       const ev = (await tx.collection('events').doc(current.eventId).get()).data;
       if (!ev || ev.deleting) throw new Error('Event unavailable');
       const staff = (await tx.collection('staff').doc(caller._id).get()).data;
-      if (!staff || staff.role !== 'admin' || staff.lastOpenid !== caller.lastOpenid) throw new Error('Unauthorized');
+      if (!staff || staff.accessBlocked === true || staff.role !== 'admin' ||
+          staff.lastOpenid !== caller.lastOpenid) throw new Error('Unauthorized');
       if ((await tx.collection('counter_session_history').doc(auditId).get()).data) throw new Error('History collision');
       await tx.collection('registrations').doc(registrationId).update({ data: {
         arrivedAt: arrivedAt || '', checkedInAt: db.serverDate()
@@ -64,5 +66,23 @@ exports.main = async (event) => {
     return { success: true, supersededEvents: [] };
   } catch (e) {
     return { success: false, error: e.message };
+  }
+};
+
+exports.main = async (event, context) => {
+  const requestId = typeof context?.requestId === 'string' && /^[\w-]{1,128}$/.test(context.requestId)
+    ? context.requestId : crypto.randomBytes(12).toString('hex');
+  try {
+    const response = await handle(event || {});
+    if (response.success !== false) return response;
+    const { error, ...safe } = response;
+    const message = error ? 'Check-in unavailable. Please retry.' : safe.message || 'Check-in unavailable';
+    return { ...safe, code: safe.code || 'CHECKIN_FAILED', module: 'checkInGuestV5',
+      operation: 'checkIn', requestId, message, diagnosticMessage: message };
+  } catch (_) {
+    console.error('[checkInGuestV5] request failed', requestId);
+    return { success: false, code: 'CHECKIN_FAILED', module: 'checkInGuestV5',
+      operation: 'checkIn', requestId, message: 'Check-in unavailable. Please retry.',
+      diagnosticMessage: 'Check-in unavailable. Please retry.' };
   }
 };

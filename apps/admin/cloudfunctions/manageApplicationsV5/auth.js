@@ -16,7 +16,7 @@ async function getCallerStaff(db) {
     const rows = res.data || [];
     if (rows.length !== 1)
         return null;
-    return rows[0].role === 'admin' || (rows[0].role === 'counter' && rows[0].identityBound === true)
+    return rows[0].accessBlocked !== true && (rows[0].role === 'admin' || (rows[0].role === 'counter' && rows[0].identityBound === true))
         ? rows[0] : null;
 }
 exports.COUNTER_ALLOWED_ACTIONS = ['getAssignedEvent', 'getRegistrations', 'getPromoters', 'getEventPromoters', 'getPromoterGuests', 'markAttendance', 'uncheckGuest', 'issueCheckinToken', 'beginCounterSession', 'restoreCounterSession', 'heartbeatCounterSession', 'endCounterSession'];

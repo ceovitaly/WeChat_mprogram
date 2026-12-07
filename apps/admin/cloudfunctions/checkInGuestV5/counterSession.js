@@ -38,7 +38,8 @@ async function checkIn(db, caller, token, registrationId, arrivedAt) {
     try {
         return await db.runTransaction(async (tx) => {
             const staff = (await tx.collection('staff').doc(caller._id).get()).data;
-            if (!staff || staff.role !== 'counter' || staff.lastOpenid !== caller.lastOpenid)
+            if (!staff || staff.accessBlocked === true || staff.identityBound !== true ||
+                staff.role !== 'counter' || staff.lastOpenid !== caller.lastOpenid)
                 throw new Error('COUNTER_SESSION_INVALID');
             const reg = (await tx.collection('registrations').doc(registrationId).get()).data;
             if (!reg)

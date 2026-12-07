@@ -18,8 +18,9 @@ import { getPromoters, updatePromoterStatus, updatePromoter, deletePromoter, cre
 import { verifyVenuePassword, getVenues, updateVenueGallery, saveVenue, deleteVenue } from './venues';
 import { getEventReport } from './reports';
 import { getTeamCounts } from './team';
+import * as crypto from 'crypto';
 
-export const main = async (event: any, context: any): Promise<any> => {
+const handle = async (event: any, context: any): Promise<any> => {
   const wxCtx = cloud.getWXContext();
   if ((event.Type === 'Timer' || event.triggerName) && !wxCtx.OPENID && !wxCtx.FROM_OPENID) {
     return archiveClosedEvents(db);
@@ -88,4 +89,25 @@ export const main = async (event: any, context: any): Promise<any> => {
   if (action === 'getEventsWithGuestCounts') return getEventsWithGuestCounts(ctx);
 
   return { success: false, message: 'Unknown action' };
+};
+
+export const main = async (event: any, context: any): Promise<any> => {
+  const requestId = typeof context?.requestId === 'string' && /^[\w-]{1,128}$/.test(context.requestId)
+    ? context.requestId : crypto.randomBytes(12).toString('hex');
+  const operation = typeof event?.action === 'string' && /^[a-zA-Z]{1,64}$/.test(event.action)
+    ? event.action : 'unknown';
+  try {
+    const response = await handle(event || {}, context);
+    if (!response || response.success !== false) return response;
+    const message = response.error ? 'Operation unavailable. Please retry.' : response.message || 'Operation unavailable';
+    const { error, ...safe } = response;
+    return { ...safe, code: typeof safe.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(safe.code)
+      ? safe.code : 'OPERATION_FAILED', module: 'manageApplicationsV5',
+      operation, requestId, message, diagnosticMessage: message };
+  } catch (_) {
+    console.error('[manageApplicationsV5] request failed', requestId, operation);
+    return { success: false, code: 'OPERATION_UNAVAILABLE', module: 'manageApplicationsV5',
+      operation, requestId, message: 'Operation unavailable. Please retry.',
+      diagnosticMessage: 'Operation unavailable. Please retry.' };
+  }
 };

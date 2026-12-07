@@ -37,15 +37,25 @@ function loadRouter({ role = 'admin', openid = 'fixture-staff' } = {}) {
 
 test('manageApplicationsV5 module tree loads and routes unknown action without a DB mutation', async () => {
   const { main, calls } = loadRouter()
-  assert.deepEqual(await main({ action: 'unknownAction' }, {}), { success: false, message: 'Unknown action' })
+  const result = await main({ action: 'unknownAction' }, { requestId: 'fixture-request' })
+  assert.deepEqual(result, { success: false, message: 'Unknown action', code: 'OPERATION_FAILED',
+    module: 'manageApplicationsV5', operation: 'unknownAction', requestId: 'fixture-request',
+    diagnosticMessage: 'Unknown action' })
   assert.deepEqual(calls, ['staff'])
 })
 
 test('manageApplicationsV5 preserves caller and Counter allow-list gates', async () => {
   const noCaller = loadRouter({ role: null })
-  assert.deepEqual(await noCaller.main({ action: 'getTeamCounts' }, {}), { success: false, message: 'Unauthorized' })
+  const denied = await noCaller.main({ action: 'getTeamCounts' }, {})
+  assert.equal(denied.success, false)
+  assert.equal(denied.message, 'Unauthorized')
+  assert.equal(denied.module, 'manageApplicationsV5')
+  assert.equal(denied.operation, 'getTeamCounts')
+  assert.match(denied.requestId, /^[a-f0-9]{24}$/)
   const counter = loadRouter({ role: 'counter' })
-  assert.deepEqual(await counter.main({ action: 'getTeamCounts' }, {}), { success: false, message: 'Forbidden' })
+  const forbidden = await counter.main({ action: 'getTeamCounts' }, {})
+  assert.equal(forbidden.success, false)
+  assert.equal(forbidden.message, 'Forbidden')
   assert.equal(allowed.length, 12)
 })
 

@@ -52,7 +52,8 @@ const promoters_1 = require("./promoters");
 const venues_1 = require("./venues");
 const reports_1 = require("./reports");
 const team_1 = require("./team");
-const main = async (event, context) => {
+const crypto = __importStar(require("crypto"));
+const handle = async (event, context) => {
     const wxCtx = runtime_1.cloud.getWXContext();
     if ((event.Type === 'Timer' || event.triggerName) && !wxCtx.OPENID && !wxCtx.FROM_OPENID) {
         return (0, activityReport_1.archiveClosedEvents)(runtime_1.db);
@@ -159,5 +160,27 @@ const main = async (event, context) => {
     if (action === 'getEventsWithGuestCounts')
         return (0, events_1.getEventsWithGuestCounts)(ctx);
     return { success: false, message: 'Unknown action' };
+};
+const main = async (event, context) => {
+    const requestId = typeof context?.requestId === 'string' && /^[\w-]{1,128}$/.test(context.requestId)
+        ? context.requestId : crypto.randomBytes(12).toString('hex');
+    const operation = typeof event?.action === 'string' && /^[a-zA-Z]{1,64}$/.test(event.action)
+        ? event.action : 'unknown';
+    try {
+        const response = await handle(event || {}, context);
+        if (!response || response.success !== false)
+            return response;
+        const message = response.error ? 'Operation unavailable. Please retry.' : response.message || 'Operation unavailable';
+        const { error, ...safe } = response;
+        return { ...safe, code: typeof safe.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(safe.code)
+                ? safe.code : 'OPERATION_FAILED', module: 'manageApplicationsV5',
+            operation, requestId, message, diagnosticMessage: message };
+    }
+    catch (_) {
+        console.error('[manageApplicationsV5] request failed', requestId, operation);
+        return { success: false, code: 'OPERATION_UNAVAILABLE', module: 'manageApplicationsV5',
+            operation, requestId, message: 'Operation unavailable. Please retry.',
+            diagnosticMessage: 'Operation unavailable. Please retry.' };
+    }
 };
 exports.main = main;

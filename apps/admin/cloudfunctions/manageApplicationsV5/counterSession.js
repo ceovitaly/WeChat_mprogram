@@ -61,7 +61,8 @@ async function mutate(db, caller, token, eventId, change) {
     try {
         return await db.runTransaction(async (tx) => {
             const staff = (await tx.collection('staff').doc(caller._id).get()).data;
-            if (!staff || staff.role !== 'counter' || staff.lastOpenid !== caller.lastOpenid)
+            if (!staff || staff.accessBlocked === true || staff.identityBound !== true ||
+                staff.role !== 'counter' || staff.lastOpenid !== caller.lastOpenid)
                 throw new Error('COUNTER_SESSION_INVALID');
             const venue = (await tx.collection('venues').doc(token.venueId).get()).data;
             const session = venue && venue.counterSession;
@@ -187,7 +188,8 @@ async function begin(db, caller, password, eventId, location) {
     try {
         return await db.runTransaction(async (tx) => {
             const staff = (await tx.collection('staff').doc(caller._id).get()).data;
-            if (!staff || staff.role !== 'counter' || staff.lastOpenid !== caller.lastOpenid)
+            if (!staff || staff.accessBlocked === true || staff.identityBound !== true ||
+                staff.role !== 'counter' || staff.lastOpenid !== caller.lastOpenid)
                 throw new Error('COUNTER_SESSION_INVALID');
             const current = (await tx.collection('venues').doc(venue._id).get()).data;
             if (!current)

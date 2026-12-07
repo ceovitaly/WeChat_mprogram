@@ -50,8 +50,9 @@ const FILE_CACHE_TTL_MS = 10 * 60 * 1000;
 // counted and reported as omitted so the UI can say so instead of going blank.
 const VENUE_ARCHIVE_MAX_EVENTS = 15;
 const VENUE_ARCHIVE_MAX_ROWS = 15000;
-// Server-owned switch (function env): 'off' = archive + verify but never delete.
-const PURGE_ENABLED = String(process.env.ACTIVITY_HISTORY_PURGE || 'off').trim().toLowerCase() === 'on';
+// V5 stage 4: keep live history regardless of the function environment.
+// The archive is verified but cleanup remains OFF until a separately approved rollout.
+const PURGE_ENABLED = false;
 exports.PURGE_ENABLED = PURGE_ENABLED;
 // Content-addressed ⇒ an instance-local cache can never serve stale data.
 const PART_CACHE = new Map(); // 'fileID:sha256' → rows
@@ -131,6 +132,8 @@ async function collect(db, eventId) {
             if (!row || typeof row._id !== 'string' || (cursor !== null && row._id <= cursor))
                 throw new Error('ARCHIVE_READ_FAILED');
             rows.push(row);
+            if (rows.length > MAX_ROWS)
+                throw new Error('ARCHIVE_LIMIT_EXCEEDED');
             cursor = row._id;
         }
         if (res.data.length < PAGE)
