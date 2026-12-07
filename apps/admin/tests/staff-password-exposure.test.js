@@ -14,6 +14,10 @@ test('manageStaff never returns password fields in roster queries', () => {
   assert.match(roster, /\.field\(\{[\s\S]*?_id:\s*true[\s\S]*?lastLogin:\s*true[\s\S]*?\}\)/)
   assert.doesNotMatch(roster, /password:\s*true/)
   assert.doesNotMatch(roster, /lastOpenid:\s*true/)
+  const projections = [...roster.matchAll(/\.field\(\{([^}]+)\}\)/g)].map(match => match[1])
+  assert.equal(projections.length, 2)
+  assert.match(projections[0], /accessBlocked:\s*true/)
+  assert.doesNotMatch(projections[1], /accessBlocked/)
 })
 
 test('staff UI does not render, cache, or copy stored passwords', () => {

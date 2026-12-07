@@ -36,7 +36,7 @@ async function getPhone({ event, openid, wxContext }) {
     }
     const result = await getPhoneNumber(phoneCode, wxContext);
     if (!result.phone) {
-        return { success: false, message: 'Failed to decrypt phone number', detail: result.error };
+        return { success: false, message: 'Failed to decrypt phone number' };
     }
     const phone = result.phone;
     // Already registered under a DIFFERENT account? Report it — the client

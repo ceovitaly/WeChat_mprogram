@@ -6,6 +6,8 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.main = main;
 const runtime_1 = require("./runtime");
+const crypto_1 = require("crypto");
+const diagnostics_1 = require("./core/diagnostics");
 const auth_1 = require("./auth");
 const phone_1 = require("./phone");
 const tickets_1 = require("./tickets");
@@ -38,27 +40,37 @@ const handlers = {
     getVenueGalleries: venues_1.getVenueGalleries,
     resolveImages: media_1.resolveImages
 };
+const geofenceMessages = {
+    GEOFENCE_OUTSIDE: 'You are outside the venue area. Please move closer to the venue and try again.',
+    GEOFENCE_UNAVAILABLE: 'Unable to confirm location. Please try again.'
+};
 async function main(event, context) {
-    const wxContext = runtime_1.cloud.getWXContext();
-    // This env is owned by the admin appid, so calls arriving from the guest app
-    // (cross-appid resource sharing) carry the caller's openid in FROM_OPENID
-    // while OPENID comes back empty. FROM_OPENID identifies the actual caller
-    // there; OPENID covers same-appid (admin-side) callers.
-    const openid = wxContext.FROM_OPENID || wxContext.OPENID;
-    const { action } = event;
+    const action = event?.action;
+    const knownAction = typeof action === 'string' && Object.prototype.hasOwnProperty.call(handlers, action);
+    const operation = knownAction ? action : 'unknown';
+    const fallback = (0, diagnostics_1.diagnostic)('INTERNAL_ERROR', context?.requestId ?? context?.request_id);
+    const requestId = fallback.requestId ?? (0, crypto_1.randomBytes)(12).toString('hex');
+    const withDiagnostic = (failure) => {
+        const message = failure.message || fallback.message;
+        return { ...failure, code: failure.code || 'OPERATION_FAILED', message,
+            module: 'clientAuthV5', operation, requestId, diagnosticMessage: message };
+    };
     try {
-        const handler = handlers[action];
-        if (!handler)
-            return { success: false, message: 'Unknown action' };
+        if (!knownAction)
+            return withDiagnostic({ success: false, code: 'UNKNOWN_ACTION', message: 'Unknown action' });
+        const wxContext = runtime_1.cloud.getWXContext();
+        // Cross-appid Guest calls carry the owner-scoped identity in FROM_OPENID.
+        const openid = wxContext.FROM_OPENID || wxContext.OPENID;
         const ctx = { openid, wxContext, event, action };
-        // The two geofence actions were returned un-awaited by the original entry
-        // point, so their rejections never reached this error boundary. Kept.
-        if (action === 'getGuestGeofenceState' || action === 'reportGuestGeofence')
-            return handler(ctx);
-        return await handler(ctx);
+        const response = await handlers[action](ctx);
+        return response.success === false ? withDiagnostic(response) : response;
     }
     catch (err) {
-        console.error('[clientAuth] error:', err);
-        return { success: false, ...(err.geofenceCode ? { code: err.geofenceCode } : {}), message: err.message };
+        const code = err?.geofenceCode;
+        if (code === 'GEOFENCE_OUTSIDE' || code === 'GEOFENCE_UNAVAILABLE') {
+            return withDiagnostic({ success: false, code, message: geofenceMessages[code] });
+        }
+        console.error('[clientAuthV5] request failed', requestId, operation);
+        return withDiagnostic(fallback);
     }
 }

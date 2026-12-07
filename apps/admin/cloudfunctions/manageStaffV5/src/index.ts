@@ -130,6 +130,7 @@ const handle = async (event, context) => {
             name: true,
             role: true,
             phone: true,
+            accessBlocked: true,
             workedEventIds: true,
             createdAt: true,
             updatedAt: true,

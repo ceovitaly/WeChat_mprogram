@@ -74,8 +74,8 @@ export async function getEvents({ event }: RequestContext): Promise<HandlerResul
       return safe;
     });
     return { success: true, data };
-  } catch (e: any) {
-    return { success: false, message: e.message };
+  } catch (_) {
+    return { success: false, code: 'INTERNAL_ERROR' };
   }
 }
 

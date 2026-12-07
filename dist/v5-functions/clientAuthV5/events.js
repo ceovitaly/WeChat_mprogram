@@ -83,8 +83,8 @@ async function getEvents({ event }) {
         });
         return { success: true, data };
     }
-    catch (e) {
-        return { success: false, message: e.message };
+    catch (_) {
+        return { success: false, code: 'INTERNAL_ERROR' };
     }
 }
 async function getEventDetail({ event }) {
